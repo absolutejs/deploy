@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createDigitalOceanClient,
   createDigitalOceanDroplet,
+  digitalOceanCpuClass,
   equivalentDigitalOceanSize,
   destroyDigitalOceanDroplet,
   digitalOceanTarget,
@@ -554,6 +555,45 @@ describe("droplet size substitution", () => {
     expect(
       equivalentDigitalOceanSize(catalog, "no-such-size", "nyc3"),
     ).toBeNull();
+  });
+
+  test("never a slower CPU class: premium stays premium or better, never basic", () => {
+    const studio: DigitalOceanSize[] = [
+      size("s-8vcpu-16gb", 8, 16384, 320, 96),
+      size("s-8vcpu-16gb-intel", 8, 16384, 320, 112, ["nyc1"]),
+      size("s-8vcpu-16gb-amd", 8, 16384, 320, 112),
+      size("c-8", 8, 16384, 100, 168),
+      size("g-8vcpu-32gb", 8, 32768, 100, 252),
+    ];
+    // Premium Intel unavailable in nyc3: premium AMD, not the cheaper basic.
+    expect(
+      equivalentDigitalOceanSize(studio, "s-8vcpu-16gb-intel", "nyc3")?.slug,
+    ).toBe("s-8vcpu-16gb-amd");
+    // A basic size may still move up a class when that is what's offered.
+    expect(
+      equivalentDigitalOceanSize(
+        studio.filter((entry) => entry.slug !== "s-8vcpu-16gb-amd"),
+        "s-8vcpu-16gb",
+        "nyc1",
+      )?.slug,
+    ).toBe("s-8vcpu-16gb-intel");
+    // No premium or dedicated size large enough there: no substitute at
+    // all (the caller tries another region), never basic.
+    expect(
+      equivalentDigitalOceanSize(
+        studio.filter((entry) => entry.slug !== "s-8vcpu-16gb-amd"),
+        "s-8vcpu-16gb-intel",
+        "nyc3",
+      ),
+    ).toBeNull();
+  });
+
+  test("CPU classes read from the slug", () => {
+    expect(digitalOceanCpuClass("s-2vcpu-4gb")).toBe("basic");
+    expect(digitalOceanCpuClass("s-8vcpu-16gb-intel")).toBe("premium");
+    expect(digitalOceanCpuClass("s-8vcpu-16gb-amd")).toBe("premium");
+    expect(digitalOceanCpuClass("c-8")).toBe("dedicated");
+    expect(digitalOceanCpuClass("g-8vcpu-32gb")).toBe("dedicated");
   });
 
   test("retries once with the substitute and reports it", async () => {

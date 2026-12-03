@@ -247,10 +247,26 @@ export const isDigitalOceanSizeUnavailable = (error: unknown) =>
   /size is not available/i.test(error.message);
 const sizeUnavailable = isDigitalOceanSizeUnavailable;
 
+/* DigitalOcean's CPU classes, slowest first: basic shared vCPUs, premium
+ * shared (Intel or AMD, a newer and faster processor), then dedicated
+ * (CPU-optimized, general purpose, memory- or storage-optimized). */
+const CPU_CLASS_RANK = { basic: 0, dedicated: 2, premium: 1 } as const;
+
+/** A size's CPU class, from its slug. */
+export const digitalOceanCpuClass = (slug: string) => {
+  if (/^(c|c2|g|gd|m|m3|m6|so|so1_5)-/.test(slug)) return "dedicated" as const;
+  if (/^s-.*-(intel|amd)$/.test(slug)) return "premium" as const;
+
+  return "basic" as const;
+};
+
 /**
  * The cheapest size DigitalOcean offers in `region` with at least the
- * vCPUs, memory and disk of `size`, or `null` when there is none. GPU sizes
- * are never substitutes.
+ * vCPUs, memory and disk of `size`, in at least its CPU class, or `null`
+ * when there is none. GPU sizes are never substitutes, and a premium or
+ * dedicated size is never replaced by a slower class: a premium Intel
+ * Studio host substituted with a basic one booted apps about twice as
+ * slowly (AbsoluteJS, 2026-12-02).
  */
 export const equivalentDigitalOceanSize = (
   sizes: readonly DigitalOceanSize[],
@@ -259,6 +275,7 @@ export const equivalentDigitalOceanSize = (
 ): DigitalOceanSize | null => {
   const wanted = sizes.find((candidate) => candidate.slug === size);
   if (!wanted) return null;
+  const floor = CPU_CLASS_RANK[digitalOceanCpuClass(wanted.slug)];
 
   return (
     sizes
@@ -268,6 +285,7 @@ export const equivalentDigitalOceanSize = (
           candidate.available &&
           candidate.regions.includes(region) &&
           !candidate.slug.startsWith("gpu-") &&
+          CPU_CLASS_RANK[digitalOceanCpuClass(candidate.slug)] >= floor &&
           candidate.vcpus >= wanted.vcpus &&
           candidate.memory >= wanted.memory &&
           candidate.disk >= wanted.disk,
