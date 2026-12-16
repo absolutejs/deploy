@@ -1,0 +1,23 @@
+{
+  "contract": 2,
+  "identity": {
+    "name": "@absolutejs/deploy",
+    "category": "infrastructure",
+    "tagline": "Deploy a Bun application to a local or remote target",
+    "description": "Generic Bun-project deploy pipeline. A Target (localTarget / sshTarget) is anywhere you can exec + upload — DigitalOcean droplets, Linode, Hetzner, Vultr, your own boxes. Bundled pipeline: prepare → upload → install → build → link → restart → verify. Atomic symlink swap, release history, prune, hooks. SSH shells out to system ssh/rsync — zero ssh2 deps.",
+    "docsUrl": "https://github.com/absolutejs/deploy"
+  },
+  "discovery": {
+    "intents": ["deploy a Bun application to a local or remote target"],
+    "keywords": ["infrastructure", "deploy"]
+  },
+  "integration": {
+    "mode": "code-first",
+    "description": "Import @absolutejs/deploy in application code. Additional entry points include ./digitalocean, ./digitalocean-infrastructure, ./infrastructure, ./ephemeral-infrastructure, ./digitalocean-ephemeral-infrastructure."
+  },
+  "settings": {
+    "type": "object",
+    "properties": {}
+  },
+  "wiring": []
+}
