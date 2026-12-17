@@ -5,6 +5,33 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Keep dry runs read-only, require completed rollback records and protect active releases during pruning.",
+					"symbols": [
+						"createDeployer"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "Stage uploads and extraction before replacing existing artifacts.",
+					"symbols": [
+						"receiveReleaseArtifact"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "Verify signed deployment bindings, artifact and diagnostic hashes, migration state and rollback readiness.",
+					"symbols": [
+						"inspectDeploymentReadiness"
+					]
+				}
+			],
+			"date": "2026-12-17",
+			"version": "0.35.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Expose a contract 2 package manifest for discovery by developers, agent catalogs and Doctor."
 				}

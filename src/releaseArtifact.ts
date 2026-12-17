@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -71,8 +71,8 @@ const packAtLevel = async (
     );
 };
 
-const assertReleaseId = (value: string) => {
-  if (!SAFE_RELEASE_ID.test(value))
+export const assertReleaseId = (value: string) => {
+  if (typeof value !== "string" || !SAFE_RELEASE_ID.test(value))
     throw new ReleaseArtifactError("Release id is invalid");
 
   return value;
@@ -104,7 +104,7 @@ const assertExcludeName = (value: string) => {
   return value;
 };
 
-const sha256File = async (file: Blob) => {
+export const sha256File = async (file: Blob) => {
   const hasher = new Bun.CryptoHasher("sha256");
   for await (const chunk of file.stream()) hasher.update(chunk);
 
@@ -138,10 +138,6 @@ export const createReleaseArtifact = async (options: {
     throw new ReleaseArtifactError("Release source root is not a directory");
   if (!(await Bun.file(path.join(source, "package.json")).exists()))
     throw new ReleaseArtifactError("Release source has no package.json");
-  const temporary = await mkdtemp(
-    path.join(options.temporaryRoot ?? tmpdir(), "absolutejs-release-"),
-  );
-  const archivePath = path.join(temporary, `${releaseId}.tgz`);
   const level = options.compressionLevel;
   if (
     level !== undefined &&
@@ -161,6 +157,10 @@ export const createReleaseArtifact = async (options: {
     source,
     ".",
   ];
+  const temporary = await mkdtemp(
+    path.join(options.temporaryRoot ?? tmpdir(), "absolutejs-release-"),
+  );
+  const archivePath = path.join(temporary, `${releaseId}.tgz`);
   try {
     if (level === undefined)
       await run(["tar", "-czf", archivePath, ...selection]);
@@ -192,6 +192,8 @@ export const receiveReleaseArtifact = async (options: {
 }) => {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   if (
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
     !Number.isSafeInteger(options.expectedBytes) ||
     options.expectedBytes < 1 ||
     options.expectedBytes > maxBytes ||
@@ -199,36 +201,47 @@ export const receiveReleaseArtifact = async (options: {
   )
     throw new ReleaseArtifactError("Release artifact metadata is invalid");
   await mkdir(path.dirname(options.destination), { recursive: true });
-  const writer = Bun.file(options.destination).writer();
-  const hasher = new Bun.CryptoHasher("sha256");
-  const reader = options.stream.getReader();
+  const temporary = await mkdtemp(
+    path.join(path.dirname(options.destination), ".receive-"),
+  );
+  const staged = path.join(temporary, "archive");
   let bytes = 0;
   try {
-    while (true) {
-      const { done, value: chunk } = await reader.read();
-      if (done) break;
-      bytes += chunk.byteLength;
-      if (bytes > options.expectedBytes || bytes > maxBytes)
-        throw new ReleaseArtifactError(
-          "Release artifact exceeds its declared size",
-        );
-      hasher.update(chunk);
-      writer.write(chunk);
+    const reader = options.stream.getReader();
+    try {
+      const writer = Bun.file(staged).writer();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > options.expectedBytes)
+            throw new ReleaseArtifactError(
+              "Release artifact exceeds its declared size",
+            );
+          writer.write(value);
+          await writer.flush();
+        }
+      } finally {
+        await writer.end();
+      }
+    } catch (error) {
+      await reader.cancel?.().catch(() => undefined);
+      throw error;
+    } finally {
+      reader.releaseLock?.();
     }
-  } catch (error) {
-    await rm(options.destination, { force: true });
-    throw error;
+    if (
+      bytes !== options.expectedBytes ||
+      (await stat(staged)).size !== bytes ||
+      (await sha256File(Bun.file(staged))) !== options.expectedSha256
+    )
+      throw new ReleaseArtifactError(
+        "Release artifact integrity verification failed",
+      );
+    await rename(staged, options.destination);
   } finally {
-    await writer.end();
-  }
-  if (
-    bytes !== options.expectedBytes ||
-    hasher.digest("hex") !== options.expectedSha256
-  ) {
-    await rm(options.destination, { force: true });
-    throw new ReleaseArtifactError(
-      "Release artifact integrity verification failed",
-    );
+    await rm(temporary, { recursive: true, force: true });
   }
 
   return { bytes, sha256: options.expectedSha256 };
@@ -303,22 +316,53 @@ export const extractReleaseArtifact = async (options: {
     throw new ReleaseArtifactError(
       `Release artifact contains an unsafe entry: ${unsafe.slice(0, MAX_ENTRY_DETAIL)}`,
     );
-  await rm(options.destination, { force: true, recursive: true });
-  await mkdir(options.destination, { recursive: true });
-  await run([
-    "tar",
-    ...excludes,
-    "-xzf",
-    options.archivePath,
-    "--no-same-owner",
-    "--no-same-permissions",
-    "-C",
-    options.destination,
-  ]);
-  if (
-    !(await Bun.file(path.join(options.destination, "package.json")).exists())
-  )
-    throw new ReleaseArtifactError("Release artifact has no package.json");
+  const destination = path.resolve(options.destination);
+  const parent = path.dirname(destination);
+  if (destination === parent || destination === process.cwd())
+    throw new ReleaseArtifactError("Invalid extraction destination");
+  await mkdir(parent, { recursive: true });
+  const temporary = await mkdtemp(path.join(parent, ".extract-"));
+  const staged = path.join(temporary, "next"),
+    previous = path.join(temporary, "previous");
+  let preserve = false;
+  try {
+    await mkdir(staged);
+    await run([
+      "tar",
+      ...excludes,
+      "-xzf",
+      options.archivePath,
+      "--no-same-owner",
+      "--no-same-permissions",
+      "-C",
+      staged,
+    ]);
+    if (
+      !(
+        await stat(path.join(staged, "package.json")).catch(() => null)
+      )?.isFile()
+    )
+      throw new ReleaseArtifactError("Release artifact has no package.json");
+    let replaced = false;
+    try {
+      await rename(destination, previous);
+      replaced = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+      await rename(staged, destination);
+    } catch (error) {
+      if (replaced) {
+        preserve = true;
+        await rename(previous, destination);
+        preserve = false;
+      }
+      throw error;
+    }
+  } finally {
+    if (!preserve) await rm(temporary, { recursive: true, force: true });
+  }
 
   return { extracted: true } as const;
 };

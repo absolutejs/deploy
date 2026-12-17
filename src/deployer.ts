@@ -1,3 +1,4 @@
+import { completedRelease } from './readiness';
 /**
  * createDeployer — drives a step pipeline against a Target.
  *
@@ -13,6 +14,8 @@
  * switch.
  */
 
+import { assertReleaseId } from './releaseArtifact';
+import { shellQuote } from './targets';
 import type { ProcessManager, ProcessManagerContext } from './processManagers';
 import { bareManager } from './processManagers';
 import type { ExecResult, Target } from './targets';
@@ -152,7 +155,7 @@ export type Deployer = {
 	dispose: () => Promise<void>;
 };
 
-const DEFAULT_EXCLUDES = ['node_modules', 'dist', 'build', '.git', '.DS_Store', '*.log'];
+const DEFAULT_EXCLUDES = ['node_modules', 'dist', 'build', '.git', '.DS_Store', '*.log', '.env', '.env.*', '.deploy-meta.json'];
 
 const noopHooks: ResolvedHooks = {
 	onError: () => {},
@@ -190,7 +193,7 @@ export const defaultBunPipeline = (): DeployStep[] => [
 		name: 'prepare',
 		run: async (ctx) => {
 			const result = await ctx.target.exec(
-				`mkdir -p ${ctx.releasePath}`,
+				`mkdir ${ctx.releasePath}`,
 				{ onLog: (line, stream) => ctx.hooks.onLog(line, stream, 'prepare') },
 			);
 			requireSuccess('prepare: mkdir', result);
@@ -281,6 +284,8 @@ export const defaultBunPipeline = (): DeployStep[] => [
 
 const runVerify = async (ctx: DeployContext): Promise<void> => {
 	const spec = ctx.verify!;
+	if (spec.kind === 'tcp' && (!/^[a-zA-Z0-9.:-]+$/.test(spec.host) || !Number.isInteger(spec.port) || spec.port < 1 || spec.port > 65535))
+		throw new Error('verify: invalid TCP address');
 	if (spec.kind === 'custom') {
 		const ok = await spec.check(ctx);
 		if (!ok) throw new Error('verify: custom check returned false');
@@ -292,14 +297,14 @@ const runVerify = async (ctx: DeployContext): Promise<void> => {
 		const expectStatus = spec.expectStatus ?? 200;
 		for (let attempt = 0; attempt <= retries; attempt++) {
 			const probe = await ctx.target.exec(
-				`curl -s -o /dev/null -w '%{http_code}' --max-time 5 ${spec.url}`,
+				`curl -s -o /dev/null -w '%{http_code}' --max-time 5 -- ${shellQuote(spec.url)}`,
 				{ timeoutMs: 10_000 },
 			);
 			const code = Number(probe.stdout.trim());
-			if (code === expectStatus) return;
+			if (probe.exitCode === 0 && code === expectStatus) return;
 			if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, intervalMs));
 		}
-		throw new Error(`verify: HTTP ${spec.url} did not return ${expectStatus} after ${retries} retries`);
+		throw new Error(`verify: HTTP probe did not return ${expectStatus} after ${retries} retries`);
 	}
 	// tcp
 	const retries = spec.retries ?? 30;
@@ -323,6 +328,8 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 	const clock = options.clock ?? Date.now;
 	const hooks = resolveHooks(options.hooks);
 	const rootPath = options.rootPath ?? `/srv/${options.appName}`;
+	if (!/^[a-zA-Z0-9_./-]+$/.test(rootPath) || rootPath.startsWith('-') || rootPath.split('/').includes('..') || !rootPath.replace(/[./]/g, ''))
+		throw new Error('Invalid deploy root path');
 	const currentPath = `${rootPath}/current`;
 	const releasesPath = `${rootPath}/releases`;
 	const env: Record<string, string> = { NODE_ENV: 'production', ...options.env };
@@ -365,13 +372,17 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 	};
 
 	const readMeta = async (releaseId: string): Promise<ReleaseRecord | null> => {
+		assertReleaseId(releaseId);
 		const result = await options.target.exec(`cat ${metaPath(releaseId)} 2>/dev/null || true`, {
 			timeoutMs: 10_000,
 		});
 		const text = result.stdout.trim();
 		if (text.length === 0) return null;
 		try {
-			return JSON.parse(text) as ReleaseRecord;
+			const record = JSON.parse(text) as ReleaseRecord;
+			if (record.releaseId !== releaseId || !['failed', 'completed', 'in-progress'].includes(record.status) ||
+				!Array.isArray(record.completedSteps) || !record.completedSteps.every((name) => typeof name === 'string')) return null;
+			return record;
 		} catch {
 			return null;
 		}
@@ -391,6 +402,7 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 			annotations: ReleaseAnnotations;
 			dryRun: boolean;
 			alreadyCompleted: string[];
+			rollback?: boolean;
 			signal?: AbortSignal;
 		},
 	): Promise<DeployResult> => {
@@ -441,7 +453,7 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 				record.failedStep = step.name;
 				record.endedAt = clock();
 				// Best-effort meta write so resume() works later.
-				await writeMeta(releaseId, record);
+				if (!runOpts.rollback && step.name !== 'prepare') await writeMeta(releaseId, record);
 				await hooks.onError({ error: err, releaseId, step: step.name });
 				throw err;
 			}
@@ -459,7 +471,7 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 
 		record.status = 'completed';
 		record.endedAt = clock();
-		if (!runOpts.dryRun) await writeMeta(releaseId, record);
+		if (!runOpts.dryRun && !runOpts.rollback) await writeMeta(releaseId, record);
 
 		return {
 			annotations: runOpts.annotations,
@@ -486,11 +498,14 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 	return {
 		deploy: async (deployOpts: DeployOptions = {}) => {
 			if (disposed) throw new Error('Deployer is disposed');
-			await ensureRoot();
-			await cleanOrphanedSymlink();
-
 			const annotations = deployOpts.annotations ?? {};
 			const dryRun = deployOpts.dryRun ?? false;
+			deployOpts.signal?.throwIfAborted();
+			if (deployOpts.resumeReleaseId !== undefined) assertReleaseId(deployOpts.resumeReleaseId);
+			if (!dryRun) {
+				await ensureRoot();
+				await cleanOrphanedSymlink();
+			}
 
 			if (deployOpts.resumeReleaseId !== undefined) {
 				const prior = await readMeta(deployOpts.resumeReleaseId);
@@ -538,6 +553,7 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 		},
 		prune: async ({ keep }) => {
 			if (disposed) throw new Error('Deployer is disposed');
+			if (!Number.isSafeInteger(keep) || keep < 0) throw new Error('Invalid release retention count');
 			const all = await (async () => {
 				const result = await options.target.exec(
 					`ls -1 ${releasesPath} 2>/dev/null || true`,
@@ -550,22 +566,28 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 					.sort();
 			})();
 			if (all.length <= keep) return { removed: [] };
-			const removed = all.slice(0, all.length - keep);
-			for (const releaseId of removed) {
-				await options.target.exec(`rm -rf ${releasesPath}/${releaseId}`, { timeoutMs: 60_000 });
+			const candidates = all.slice(0, all.length - keep).map(assertReleaseId);
+			const removed: string[] = [];
+			for (const releaseId of candidates) {
+				const path = `${releasesPath}/${releaseId}`;
+				const result = await options.target.exec(
+					`if [ ${currentPath} -ef ${path} ]; then echo active; else rm -rf ${path}; fi`,
+					{ timeoutMs: 60_000 },
+				);
+				requireSuccess('prune', result);
+				if (result.stdout.trim() !== 'active') removed.push(releaseId);
 			}
 			return { removed };
 		},
 		readReleaseMeta: readMeta,
 		rollback: async (releaseId) => {
 			if (disposed) throw new Error('Deployer is disposed');
-			await ensureRoot();
-			await cleanOrphanedSymlink();
+			assertReleaseId(releaseId);
 			const exists = await options.target.exec(
 				`test -d ${releasesPath}/${releaseId} && echo ok || echo missing`,
 				{ timeoutMs: 5_000 },
 			);
-			if (!exists.stdout.includes('ok')) {
+			if (exists.exitCode !== 0 || exists.stdout.trim() !== 'ok') {
 				throw new Error(`rollback: release ${releaseId} not found at ${releasesPath}/${releaseId}`);
 			}
 			// Rollback steps: re-link + restart (no upload, no install, no build).
@@ -573,8 +595,11 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 				step.name === 'link' || step.name === 'restart' || step.name === 'verify',
 			);
 			const prior = await readMeta(releaseId);
+			if (!completedRelease(releaseId, prior)) throw new Error('rollback: a completed release record is required');
+			await cleanOrphanedSymlink();
 			return runSteps(rollbackSteps, releaseId, {
 				alreadyCompleted: [],
+				rollback: true,
 				annotations: prior?.annotations ?? {},
 				dryRun: false,
 			});

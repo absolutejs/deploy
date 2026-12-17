@@ -42,6 +42,7 @@ export type {
   Source,
   VerifySpec,
 } from "./deployer";
+export { inspectDeploymentReadiness } from "./readiness";
 export { createDeployer, defaultBunPipeline } from "./deployer";
 
 export type {

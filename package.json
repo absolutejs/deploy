@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/deploy",
-  "version": "0.34.3",
+  "version": "0.35.0",
   "description": "Generic Bun-project deploy pipeline. A Target (localTarget / sshTarget) is anywhere you can exec + upload — DigitalOcean droplets, Linode, Hetzner, Vultr, your own boxes. Bundled pipeline: prepare → upload → install → build → link → restart → verify. Atomic symlink swap, release history, prune, hooks. SSH shells out to system ssh/rsync — zero ssh2 deps.",
   "repository": {
     "type": "git",
@@ -216,6 +216,28 @@
     "manifest.d.mts"
   ],
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorWiring": {
+      "contract": 1,
+      "calls": {
+        ".": [
+          "createDeployer",
+          "sshTarget",
+          "localTarget",
+          "createReleaseArtifact",
+          "receiveReleaseArtifact",
+          "extractReleaseArtifact"
+        ],
+        "./release-artifact": [
+          "createReleaseArtifact",
+          "receiveReleaseArtifact",
+          "extractReleaseArtifact"
+        ],
+        "./env": [
+          "syncEnvToTarget"
+        ]
+      },
+      "evidence": "deployment-readiness"
+    }
   }
 }

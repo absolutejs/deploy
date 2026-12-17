@@ -250,8 +250,8 @@ describe('releases', () => {
 						stdout: ['r1', 'r2', 'r3', 'r4', 'r5'].join('\n') + '\n',
 					};
 				}
-				if (cmd.startsWith('rm -rf ')) {
-					removed.push(cmd.replace('rm -rf ', ''));
+				if (cmd.includes('else rm -rf ')) {
+					removed.push(cmd.split('else rm -rf ')[1]!.split(';')[0]!);
 				}
 				return { exitCode: 0, stderr: '', stdout: '' };
 			},
@@ -281,6 +281,7 @@ describe('releases', () => {
 			description: 'mock',
 			exec: async (cmd) => {
 				execLog.push(cmd);
+				if (cmd.startsWith('cat ')) return { exitCode: 0, stderr: '', stdout: JSON.stringify({releaseId:'20260201-000000',status:'completed',startedAt:1,endedAt:2,completedSteps:['prepare']}) };
 				if (cmd.includes('test -d')) return { exitCode: 0, stderr: '', stdout: 'ok\n' };
 				return { exitCode: 0, stderr: '', stdout: '' };
 			},

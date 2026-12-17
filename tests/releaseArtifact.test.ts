@@ -265,3 +265,32 @@ describe("a chosen compression level", () => {
       ).rejects.toBeInstanceOf(ReleaseArtifactError);
   });
 });
+
+test("failed uploads and invalid extractions leave existing releases intact", async () => {
+  const root = await temporary();
+  const destination = path.join(root, "current.tgz");
+  await Bun.write(destination, "verified");
+  await expect(
+    receiveReleaseArtifact({
+      destination,
+      expectedBytes: 3,
+      expectedSha256: "0".repeat(64),
+      stream: new Blob(["bad"]).stream(),
+    }),
+  ).rejects.toThrow();
+  expect(await readFile(destination, "utf8")).toBe("verified");
+  const old = path.join(root, "release");
+  await mkdir(old);
+  await Bun.write(path.join(old, "package.json"), "original");
+  const archivePath = path.join(root, "missing.tgz");
+  expect(
+    Bun.spawnSync(["tar", "-czf", archivePath, "-C", root, "current.tgz"])
+      .exitCode,
+  ).toBe(0);
+  await expect(
+    extractReleaseArtifact({ destination: old, archivePath }),
+  ).rejects.toThrow(/package.json/);
+  expect(await readFile(path.join(old, "package.json"), "utf8")).toBe(
+    "original",
+  );
+});

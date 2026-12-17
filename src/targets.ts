@@ -241,7 +241,7 @@ const sshBaseFlags = (options: SshTargetOptions): string[] => {
 	return flags;
 };
 
-const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+export const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
 const buildRemoteCmd = (cmd: string, opts: ExecOptions | undefined): string => {
 	const env = opts?.env;
@@ -283,7 +283,10 @@ export const sshTarget = (options: SshTargetOptions): Target => {
 				}
 				return;
 			}
-			// scp fallback — no exclude, no delete. We still need -r to copy directories.
+			// Never silently send excluded secrets through the fallback transport.
+			if (opts?.exclude?.length || opts?.deleteOrphans) {
+				throw new Error('scp cannot honor exclusions or deleteOrphans. Use rsync or upload a prefiltered source.');
+			}
 			const argv = ['scp', '-r', ...sshBaseFlags(options), localPath, `${remote}:${remotePath}`];
 			const result = await runSpawn(argv, { timeoutMs: 600_000 });
 			if (result.exitCode !== 0) {

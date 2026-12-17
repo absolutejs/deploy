@@ -421,7 +421,7 @@ A `ProcessManager` is just `{ reload, stop?, status? }`. Wrap PM2, supervisord, 
 The default Bun pipeline:
 
 1. **prepare** — `mkdir -p releases/<id>/`
-2. **upload** — `rsync` source → release dir (excludes `node_modules`, `dist`, `build`, `.git`, `*.log`, `.DS_Store` by default)
+2. **upload** — `rsync` source → release dir (excludes `node_modules`, `dist`, `build`, `.git`, `*.log`, `.DS_Store`, `.env`, `.env.*` and `.deploy-meta.json` by default)
 3. **install** — `bun install --production` in the release dir
 4. **build** — if `package.json` has a `build` script, `bun run build`
 5. **link** — `ln -sfn release current.next && mv -Tf current.next current` (atomic-ish swap)
@@ -442,11 +442,12 @@ Default is `null` (no verify). Recommend always wiring one — a green deploy th
 
 ### Release model
 
-- Every `deploy()` mints a new `releases/<YYYYMMDD-HHMMSS>/`.
-- `current` symlink → newest release.
-- `rollback(releaseId)` re-points the symlink and restarts. No re-upload, no re-build. Fast.
+- The default prepare step refuses an existing release directory. Serialize operations per target. Every `deploy()` mints a new `releases/<YYYYMMDD-HHMMSS>/`.
+- `current` points to the active release, which may be older after rollback.
+- `rollback(releaseId)` re-points the symlink and restarts. A valid completed record for the selected ID is required. Restore or redeploy legacy releases without metadata before relying on them for rollback.
 - `listReleases()` returns the sorted list.
-- `prune({ keep: N })` removes the N oldest.
+- `prune({ keep: N })` keeps the newest N and the active release.
+- Supplying `source.exclude` replaces the defaults. The scp fallback rejects filtered uploads. Use rsync, or explicitly pass an empty exclusion list for an already filtered staging directory.
 
 ## `@absolutejs/deploy/digitalocean` — provision-or-reuse from code (0.2.0)
 
@@ -802,6 +803,7 @@ integrity handling:
 ```ts
 const artifact = await createReleaseArtifact({
   sourceRoot: workspace,
+  excludeNames: [".env", ".env.*"],
   exclude: ["node_modules", "build", ".git"],
 });
 
@@ -857,3 +859,17 @@ constructor change.
 ## License
 
 BSL 1.1 with a named carveout for the hosted application-deploy / git-push-deploy / repo-to-URL category (Vercel, Render, Railway, Fly.io's deploy half, Netlify, Heroku, Cloud66, Coolify, Cloudflare Pages, Cloudflare Workers deploy, DigitalOcean App Platform, Azure App Service deploy, AWS Amplify Hosting, AWS Elastic Beanstalk, GCP Cloud Run deploy). See [LICENSE](./LICENSE). Change Date: 4 years from first release; Change License: Apache 2.0.
+
+## Release readiness
+
+Use `absolute doctor --deploy --production` for a local configuration review.
+For a release review, call `inspectDeploymentReadiness` with the signed release
+receipt, an independently pinned Ed25519 public key, the expected deployment
+binding, artifact and diagnostics paths, migration status and the retained
+rollback record. The signature covers the compact JSON of `receipt.signed`,
+including artifact SHA-256 and byte length and the private diagnostics SHA-256.
+Only include nonsecret configuration in the binding. A command proof alone
+cannot provide those hashes. Save the returned summary privately and run
+`absolute doctor --deploy --evidence deploy.json` within one minute.
+See the [deployment review](https://github.com/absolutejs/doctor/blob/main/docs/deploy-review.md)
+for a complete example and host responsibilities.
