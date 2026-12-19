@@ -6,6 +6,19 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Report a powered-off server as \"stopped\" instead of \"terminated\" on DigitalOcean, GCP, Hetzner, Linode and Vultr. A stopped server still exists and still bills; a caller that read it as gone never destroyed it.",
+					"symbols": [
+						"InfrastructureNodeState"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.36.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Keep dry runs read-only, require completed rollback records and protect active releases during pruning.",
 					"symbols": [
 						"createDeployer"

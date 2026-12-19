@@ -73,6 +73,7 @@ const stateFor = (
 ): InfrastructureNodeState => {
   if (status === "active") return "ready";
   if (status === "new") return "pending";
+  if (status === "off") return "stopped";
 
   return "terminated";
 };

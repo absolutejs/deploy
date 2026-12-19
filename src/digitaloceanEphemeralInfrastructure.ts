@@ -83,7 +83,9 @@ const normalize = (
           ? "ready"
           : droplet.status === "new"
             ? "pending"
-            : "terminated",
+            : droplet.status === "off"
+              ? "stopped"
+              : "terminated",
       ...(privateAddress ? { privateIpv4: privateAddress } : {}),
       ...(publicAddress ? { publicIpv4: publicAddress } : {}),
     },

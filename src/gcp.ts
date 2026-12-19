@@ -98,6 +98,14 @@ const stateFor = (status: string): InfrastructureNodeState => {
   if (status === "RUNNING") return "ready";
   if (["PROVISIONING", "REPAIRING", "STAGING"].includes(status))
     return "pending";
+  // Compute Engine's TERMINATED is a stopped instance that still exists
+  // (its disks bill); a deleted one is no longer listed.
+  if (
+    ["STOPPING", "STOPPED", "SUSPENDING", "SUSPENDED", "TERMINATED"].includes(
+      status,
+    )
+  )
+    return "stopped";
 
   return "terminated";
 };

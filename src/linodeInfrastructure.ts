@@ -53,6 +53,8 @@ const stateFor = (status: LinodeInstance["status"]): InfrastructureNodeState => 
     ].includes(status)
   )
     return "pending";
+  if (["offline", "shutting_down", "stopped"].includes(status))
+    return "stopped";
 
   return "terminated";
 };

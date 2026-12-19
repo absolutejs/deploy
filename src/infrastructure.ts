@@ -1,5 +1,14 @@
-/** Shared compute-fleet contract implemented by every cloud adapter. */
-export type InfrastructureNodeState = "pending" | "ready" | "terminated";
+/** Shared compute-fleet contract implemented by every cloud adapter.
+ *  "stopped" is a node the provider still has, and still bills for, that is
+ *  powered off: down, not gone. Only a node that is being deleted, or no
+ *  longer listed, is "terminated". Reading powered off as terminated left
+ *  four dead hosts billing for six weeks, because a caller that believes a
+ *  node is gone never destroys it. */
+export type InfrastructureNodeState =
+  | "pending"
+  | "ready"
+  | "stopped"
+  | "terminated";
 
 /** A node's size as its provider bills it. Prices are integer micros
  *  (millionths of the currency unit), so cost arithmetic stays exact. */

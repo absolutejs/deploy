@@ -45,6 +45,7 @@ const stateFor = (instance: VultrInstance): InfrastructureNodeState => {
     instance.power_status === "starting"
   )
     return "pending";
+  if (instance.power_status === "stopped") return "stopped";
 
   return "terminated";
 };
