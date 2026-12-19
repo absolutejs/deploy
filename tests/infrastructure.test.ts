@@ -40,6 +40,119 @@ const droplet = (
 });
 
 describe("infrastructure provider contract", () => {
+  test("a powered-off server is stopped, not terminated, on every provider", async () => {
+    const digitalOcean = createDigitalOceanInfrastructureProvider({
+      client: {
+        request: async <T>() =>
+          ({ droplets: [droplet({ status: "off" })] }) as T,
+      },
+      regions: [
+        { image: "ubuntu-24-04-x64", region: "nyc3", size: "s-1vcpu-1gb", sshKeys: [] },
+      ],
+      tag: "absolutejs-paas-node",
+    });
+    expect((await digitalOcean.listNodes())[0]?.state).toBe("stopped");
+    const archived = createDigitalOceanInfrastructureProvider({
+      client: {
+        request: async <T>() =>
+          ({ droplets: [droplet({ status: "archive" })] }) as T,
+      },
+      regions: [
+        { image: "ubuntu-24-04-x64", region: "nyc3", size: "s-1vcpu-1gb", sshKeys: [] },
+      ],
+      tag: "absolutejs-paas-node",
+    });
+    expect((await archived.listNodes())[0]?.state).toBe("terminated");
+
+    const gcpStateOf = async (status: string) => {
+      const gcp = createGcpInfrastructureProvider({
+        authRequest: async <T>() => ({
+          data: {
+            items: {
+              east: {
+                instances: [
+                  { name: "node", status, zone: "projects/paas/zones/us-east1-b" },
+                ],
+              },
+            },
+          } as T,
+        }),
+        instanceTemplate: "node-v1",
+        projectId: "paas",
+        zones: ["us-east1-b"],
+      });
+
+      return (await gcp.listNodes())[0]?.state;
+    };
+    // Compute Engine's TERMINATED instance still exists, stopped.
+    expect(await gcpStateOf("TERMINATED")).toBe("stopped");
+    expect(await gcpStateOf("STOPPING")).toBe("stopped");
+    expect(await gcpStateOf("SUSPENDED")).toBe("stopped");
+
+    const hetznerStateOf = async (status: HetznerServer["status"]) => {
+      const hetzner = createHetznerInfrastructureProvider({
+        client: {
+          request: async <T>() =>
+            ({
+              servers: [
+                {
+                  datacenter: { location: { name: "nbg1" } },
+                  id: 41,
+                  name: "node",
+                  private_net: [],
+                  public_net: { ipv4: null, ipv6: null },
+                  status,
+                },
+              ],
+            }) as T,
+        },
+        regions: [{ image: "ubuntu-24.04", region: "nbg1", serverType: "cx22", sshKeys: [1] }],
+      });
+
+      return (await hetzner.listNodes())[0]?.state;
+    };
+    expect(await hetznerStateOf("off")).toBe("stopped");
+    expect(await hetznerStateOf("deleting")).toBe("terminated");
+
+    const linodeStateOf = async (status: LinodeInstance["status"]) => {
+      const linode = createLinodeInfrastructureProvider({
+        client: {
+          request: async <T>() =>
+            ({
+              data: [
+                { id: 51, ipv4: [], label: "node", region: "us-east", status, tags: ["absolutejs-paas-node"] },
+              ],
+            }) as T,
+        },
+        regions: [{ image: "linode/ubuntu24.04", region: "us-east", sshKeys: [], type: "g6-nanode-1" }],
+      });
+
+      return (await linode.listNodes())[0]?.state;
+    };
+    expect(await linodeStateOf("offline")).toBe("stopped");
+    expect(await linodeStateOf("deleting")).toBe("terminated");
+
+    const vultr = createVultrInfrastructureProvider({
+      client: {
+        request: async <T>() =>
+          ({
+            instances: [
+              {
+                id: "11111111-1111-4111-8111-111111111111",
+                label: "node",
+                power_status: "stopped",
+                region: "ewr",
+                status: "active",
+                tags: ["absolutejs-paas-node"],
+              },
+            ],
+          }) as T,
+      },
+      regions: [{ osId: 2284, plan: "vc2-1c-1gb", region: "ewr", sshKeys: [] }],
+    });
+    expect((await vultr.listNodes())[0]?.state).toBe("stopped");
+  });
+
   test("normalizes DigitalOcean inventory and provisions in the least-populated region", async () => {
     const calls: Array<{ body?: unknown; method: string; path: string }> = [];
     const client: DigitalOceanClientLike = {

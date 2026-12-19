@@ -41,6 +41,7 @@ const stateFor = (status: HetznerServer["status"]): InfrastructureNodeState => {
     ["initializing", "starting", "migrating", "rebuilding"].includes(status)
   )
     return "pending";
+  if (status === "off" || status === "stopping") return "stopped";
 
   return "terminated";
 };
