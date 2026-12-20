@@ -1,0 +1,42 @@
+{
+  "algorithm": "Ed25519",
+  "trust": "Temporary local signing key. No CI trust granted.",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA8dszKX/rfuDoiStmFdr00UjYujJZHALlqZYaaASiy5k=\n-----END PUBLIC KEY-----\n",
+  "signed": {
+    "commit": "60c5a54453314865975fef5e1198f24ed6041df5",
+    "tree": "aec0beb30bb72d0f3f4bcf31a791ea5fe8c8ac70",
+    "repository": "https://github.com/absolutejs/deploy.git",
+    "platform": "linux",
+    "architecture": "x64",
+    "bun": "1.4.2",
+    "scope": "Local package checks and signed tarball. GitHub builds independently.",
+    "environment": {
+      "ABSOLUTE_BUILD_WORKERS": null,
+      "TELEMETRY_OFF": "1",
+      "BUN_RUNTIME_TRANSPILER_CACHE_PATH": null,
+      "ABSOLUTE_TEST_PUBLISHED_BROWSER": null,
+      "LINT_CONCURRENCY": null,
+      "NODE_OPTIONS": "--max-old-space-size=1380"
+    },
+    "artifact": "deploy.tgz",
+    "artifactSha256": "715db7b85cd366192a82ed795f331a4f9bbf35f1f0a077ca3f15b257e29db8a7",
+    "logSha256": "05375fcdc256d273f43d3b7a58308a827b015b89fd0ccca9e9f9c77a2987a371",
+    "proof": {
+      "bun": "1.4.2",
+      "command": [
+        "bash",
+        "-c",
+        "set -eo pipefail\nbun install --frozen-lockfile\nbun run check:package\n\"$W/.venv/bin/python\" \"$W/ssh.py\"\nbun pm pack --ignore-scripts --quiet --filename \"$W/deploy.tgz\"\nsha256sum \"$W/deploy.tgz\"\ncd ../doctor;export DEPLOY_SPEC=file:$W/deploy.tgz; bun tests/deploy-consumer.mjs;DOCTOR_OVERRIDE=1 ABSOLUTE_SPEC=0.20.0-beta.567 bun tests/deploy-consumer.mjs"
+      ],
+      "contractVersion": 1,
+      "createdAt": "2026-12-20T02:05:02.872Z",
+      "sourceTree": "aec0beb30bb72d0f3f4bcf31a791ea5fe8c8ac70",
+      "attestation": {
+        "algorithm": "ed25519",
+        "keyId": "0daf1da3e1b0b327904cc28b2071c9c0935a8aecc42ae38c7a9632843d2638b4",
+        "signature": "k/jhFt80t/NyfySDz2yhF+Wsc2lbLtBm2OJa3oz9o/Dbuk1QixIGgqae6t10ss0Q6f+OZFeGEtXYqB+FJPgyAA=="
+      }
+    }
+  },
+  "signatureOfCompactJson": "BBQuM39MBuDUiDI7NPFLXlX5jwSB3hPqw7knvmLxfxWQzXEiJhkBI1kLGbpylbltSYz1HxDLDxQxW2dFuQ5wDQ=="
+}
