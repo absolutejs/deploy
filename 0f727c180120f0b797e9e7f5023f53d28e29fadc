@@ -1,0 +1,42 @@
+{
+  "algorithm": "Ed25519",
+  "trust": "Temporary local signing key. No CI trust granted.",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA8dszKX/rfuDoiStmFdr00UjYujJZHALlqZYaaASiy5k=\n-----END PUBLIC KEY-----\n",
+  "signed": {
+    "commit": "0f727c180120f0b797e9e7f5023f53d28e29fadc",
+    "tree": "7b2cff769285a975a78df6ef3065bd3ca72d8817",
+    "repository": "https://github.com/absolutejs/deploy.git",
+    "platform": "linux",
+    "architecture": "x64",
+    "bun": "1.4.2",
+    "scope": "Local package checks and signed tarball. GitHub builds independently.",
+    "environment": {
+      "ABSOLUTE_BUILD_WORKERS": null,
+      "TELEMETRY_OFF": "1",
+      "BUN_RUNTIME_TRANSPILER_CACHE_PATH": null,
+      "ABSOLUTE_TEST_PUBLISHED_BROWSER": null,
+      "LINT_CONCURRENCY": null,
+      "NODE_OPTIONS": "--max-old-space-size=1380"
+    },
+    "artifact": "deploy.tgz",
+    "artifactSha256": "715db7b85cd366192a82ed795f331a4f9bbf35f1f0a077ca3f15b257e29db8a7",
+    "logSha256": "5f5e36e833dbeb180db090f300805a15fe30ec34ac73765d1dfc5c94ab465b1b",
+    "proof": {
+      "bun": "1.4.2",
+      "command": [
+        "bash",
+        "-c",
+        "set -eo pipefail\nbun install --frozen-lockfile\nbun run check:package\n\"$W/.venv/bin/python\" \"$W/ssh.py\"\nbun pm pack --ignore-scripts --quiet --filename \"$W/deploy.tgz\"\nsha256sum \"$W/deploy.tgz\"\ncd ../doctor;export DEPLOY_SPEC=file:$W/deploy.tgz; bun tests/deploy-consumer.mjs;DOCTOR_OVERRIDE=1 ABSOLUTE_SPEC=0.20.0-beta.567 bun tests/deploy-consumer.mjs"
+      ],
+      "contractVersion": 1,
+      "createdAt": "2026-12-20T02:01:43.701Z",
+      "sourceTree": "7b2cff769285a975a78df6ef3065bd3ca72d8817",
+      "attestation": {
+        "algorithm": "ed25519",
+        "keyId": "0daf1da3e1b0b327904cc28b2071c9c0935a8aecc42ae38c7a9632843d2638b4",
+        "signature": "Sx+9cuIjlPEFrlrZKkVqFyy+Sz2lGj+iIVtYq34AMQKp0HdvOeO7lxAWJ7mVIhjeIuxaAA8inGA+qHxDW7FmDA=="
+      }
+    }
+  },
+  "signatureOfCompactJson": "ZhWP608BbjXL7aZYxkiU9qiqBzvVIEWpigKXq43fanBI/pzV79uQvjLDk/fsulCioLxjUSaf2FLkVyW9x9cFDg=="
+}
