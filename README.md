@@ -56,7 +56,8 @@ certified channel cannot be downgraded to an uncertified pointer.
 
 Hosted control planes can set `certificationVerifier` and
 `requireTrustedCertification: true`. The verifier returns bounded provenance
-(`issuer`, release-ID `subject`, `verifiedAt`, and `verificationId`) after
+(`issuer`, release-ID `subject`, `verifiedAt`, `verificationId`, and
+optionally the verified `artifactSha256`) after
 checking the supplied `certificationVerification` envelope and organizational
 policy. Trusted mode now fails closed unless a new certification includes a
 bounded portable Sigstore bundle plus issuer, repository, workflow, ref, and

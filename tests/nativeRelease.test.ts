@@ -252,12 +252,17 @@ describe("native release registry", () => {
     } as const;
     let verifications = 0;
     const registry = createNativeReleaseRegistry({
-      certificationVerifier: async ({ metadata, requirement, verification }) => {
+      certificationVerifier: async ({
+        metadata,
+        requirement,
+        verification,
+      }) => {
         verifications += 1;
         expect(requirement).toBe("installed");
         expect(verification).toEqual(certificationVerification);
 
         return {
+          artifactSha256: "c".repeat(64),
           issuer: "absolutejs-paas",
           subject: metadata.releaseId,
           verifiedAt: "2026-09-16T12:05:00.000Z",
@@ -295,7 +300,10 @@ describe("native release registry", () => {
       releaseId: fixture.metadata.releaseId,
       requirement: "installed",
       strength: "installed",
-      provenance: { issuer: "absolutejs-paas" },
+      provenance: {
+        artifactSha256: "c".repeat(64),
+        issuer: "absolutejs-paas",
+      },
     });
     expect(second.certification).toEqual(first.certification);
     expect(first.channel?.certification).toEqual(first.certification);
@@ -381,6 +389,32 @@ describe("native release registry", () => {
         releaseRoot: fixture.releaseRoot,
       }),
     ).rejects.toThrow("exceeds the configured limit");
+  });
+
+  test("refuses a malformed verified digest", async () => {
+    const memory = memoryStore();
+    const fixture = await releaseFixture("malformed-digest");
+    const registry = createNativeReleaseRegistry({
+      certificationVerifier: async ({ metadata }) => ({
+        artifactSha256: "not-a-digest",
+        issuer: "https://token.actions.githubusercontent.com",
+        subject: metadata.releaseId,
+        verifiedAt: "2026-09-17T12:05:00.000Z",
+        verificationId: "sigstore-verification-1",
+      }),
+      store: memory.store,
+    });
+
+    await expect(
+      registry.publish({
+        certification: certificationFor(fixture.metadata),
+        certificationRequirement: "installed",
+        releaseRoot: fixture.releaseRoot,
+      }),
+    ).rejects.toThrow("provenance is invalid");
+    expect(
+      memory.puts.filter((key) => key.includes("/certifications/")),
+    ).toHaveLength(0);
   });
 
   test("accepts Expo release metadata and rejects edited certification content", async () => {
