@@ -874,3 +874,100 @@ cannot provide those hashes. Save the returned summary privately and run
 `absolute doctor --deploy --evidence deploy.json` within one minute.
 See the [deployment review](https://github.com/absolutejs/doctor/blob/main/docs/deploy-review.md)
 for a complete example and host responsibilities.
+
+## Verified prebuilt deployments
+
+Install `@absolutejs/deploy@0.37.0`, `@absolutejs/attest@^0.3.0` and
+`@absolutejs/compliance@^0.13.0`. The last two are optional for the original
+source pipeline. Use a dedicated absolute Linux root with trusted parent
+directories, GNU utilities, Bun on PATH and a deployment user separate from
+the app. Keep the releases, journal and current link writable only by the
+deployer. Put mutable data, logs, PID files and secrets elsewhere.
+
+```ts
+import { sshTarget } from "@absolutejs/deploy"
+import { createVerifiedDeployer } from "@absolutejs/deploy/verified"
+
+const deployer = createVerifiedDeployer({
+  target: sshTarget({ host: "app.example.org", user: "deploy",
+    knownHosts: "/etc/deploy/known_hosts" }),
+  rootPath: "/srv/catalog", appName: "catalog", organization: "acme",
+  repository: "acme/catalog", environment: "production", targetId: "catalog-01",
+  processManager, // supply reload and stop, bounded by host timeouts
+  resolve: (id, action) => trustedStore.loadWithCurrentMigrationStatus(id, action),
+  healthyRelease: async () => {
+    const response = await fetch("https://app.example.org/ready", {
+      signal: AbortSignal.timeout(10_000), cache: "no-store",
+    })
+    if (!response.ok) throw Error("Not ready")
+    return (await response.json()).releaseId
+  },
+})
+
+// Once, after the host authorizes the operator on a genuinely empty target
+await deployer.deploy("r1", { firstDeployment: { operator, reason } })
+await deployer.deploy("r2")
+await deployer.rollback("r1")
+```
+
+Use a direct health endpoint on the selected instance that reports the ID
+loaded by the running process. A proxy, the current symlink or an echoed
+argument cannot establish that the new process started. The probe has a
+60-second limit. For local deployments use `localTarget({root})`. For SSH
+pin the host independently with `knownHosts`. Both rsync and scp support the
+prebuilt upload. Use a trusted target and command environment.
+
+### Evidence contract
+
+Build a self-contained gzip tarball using `createReleaseArtifact` with
+package.json, regular files and directories. Exclude secrets, symlinks, hard
+links, special files and .deploy-meta.json. No target install or build runs.
+If local outputs are unavailable or invalid, CI can build, check and sign a
+fresh candidate. Use a new ID for different bytes. Never fall back to an
+unchecked activation.
+
+Implement `resolve(id, action)` on the trusted host. Return a fresh
+`VerifiedEvidence` for each call, including standby and recovery. Authorize
+the requested operation before returning. Pin keys, target and expected
+context outside the submitted package. Retain all inputs for rollback.
+
+- `archivePath` and `diagnosticsPath` point to the original archive and
+  private logs on the controller. Keep diagnostic contents off the target.
+- `receipt`, `trustedPublicKey`, `expected` and `migrations` follow
+  `inspectDeploymentReadiness`. Sign the exact compact JSON of the expected
+  binding plus `artifact: {bytes, sha256}` and `logsSha256` using Ed25519.
+  Return the algorithm, signed object and base64 `signatureOfCompactJson`.
+  Include Bun.version, process.platform and process.arch for the target.
+  Return "not-required" or zero pending and failed migrations with
+  rollbackCompatible true. Check the live database for each transition.
+- `release`, `policy`, `verification` and `verifierPublicKey` are the
+  [Attest target, policy and independent verifier receipt](https://github.com/absolutejs/attest#migrating-to-03).
+  Use file, local or explicitly reviewed historical archive evidence.
+  Bind the system to appName and the expected target to targetId. Compute the
+  configuration and toolchain hashes from the intended deployment context.
+  Preserve the original verification receipt across restarts. Keep builder
+  and verifier signing keys separate. See the [executable example](tests/verified.test.ts).
+
+### Migration and recovery
+
+Stop other deployers and pruning jobs first. To adopt an existing active
+release call `migrateCurrent(id, {operator, reason})` after verifying the
+original archive and private diagnostics. The completed legacy record, files,
+runtime and live release ID must match. This records a new admission.
+Preserve any missing pre-activation evidence in Compliance. If the old files
+cannot be verified, provision a separate empty root and switch traffic only
+after verification.
+
+A target lock serializes verified operations. Inspect .verified/events for
+the attempt ID, receipt ID and outcome. Protect and back up this directory.
+After an activation failure the previous release must pass admission again
+before restoration, restart and a fresh health check. Failed first deployments
+stop and unlink the candidate. Failed candidates are retained under .verified
+for review. A successful recovery still rejects the original operation.
+
+If recovery fails, inspect the live process, link and .verified/pending. After
+repairing the cause use `retryRecovery(attemptId, {operator, reason})`.
+A crashed controller may leave .verified-lock. Confirm no worker or remote
+command remains before an operator clears that lock. Never run legacy
+resume, rollback or pruning in parallel against this root. The host must
+authenticate operator decisions and bound process-manager calls.

@@ -43,7 +43,7 @@ async function matches(file: string, hash: string, bytes?: number) {
 
 /** Read local inputs only. Obtain the public key and expected binding
  * independently of the candidate. Do not put secrets into a receipt. */
-export async function inspectDeploymentReadiness(input: {
+type ReadinessInput = {
   receipt: Receipt;
   trustedPublicKey: string;
   expected: Binding;
@@ -52,8 +52,16 @@ export async function inspectDeploymentReadiness(input: {
   observedAt: number;
   migrations: MigrationState;
   rollback: { releaseId: string; record: ReleaseRecord | null };
-}) {
-  const { receipt, expected, observedAt, migrations, rollback } = input;
+};
+export async function inspectDeploymentReadiness(input: ReadinessInput) {
+  const recovery = completedRelease(
+    input.rollback.releaseId,
+    input.rollback.record,
+  );
+  return { ...(await inspectBuild(input)), recovery } as const;
+}
+export async function inspectBuild(input: Omit<ReadinessInput, "rollback">) {
+  const { receipt, expected, observedAt, migrations } = input;
   if (!Number.isSafeInteger(observedAt) || observedAt <= 0)
     throw new Error("Invalid observation time");
   // Verify and consume the same immutable JSON snapshot.
@@ -100,7 +108,6 @@ export async function inspectDeploymentReadiness(input: {
         !!signed[key].trim() &&
         signed[key] === expected[key],
     );
-  const recovery = completedRelease(rollback.releaseId, rollback.record);
   const migration =
     migrations === "not-required"
       ? "not-required"
@@ -131,7 +138,6 @@ export async function inspectDeploymentReadiness(input: {
     artifact,
     diagnostics,
     migration,
-    recovery,
   } as const;
 }
 

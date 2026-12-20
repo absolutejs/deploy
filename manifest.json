@@ -13,7 +13,7 @@
   },
   "integration": {
     "mode": "code-first",
-    "description": "Import @absolutejs/deploy in application code. Additional entry points include ./digitalocean, ./digitalocean-infrastructure, ./infrastructure, ./ephemeral-infrastructure, ./digitalocean-ephemeral-infrastructure."
+    "description": "Import @absolutejs/deploy in application code. Use @absolutejs/deploy/verified and createVerifiedDeployer for prebuilt archive admission with Attest receipts, private diagnostics and checked rollback. Additional entry points include ./digitalocean, ./digitalocean-infrastructure, ./infrastructure, ./ephemeral-infrastructure, ./digitalocean-ephemeral-infrastructure."
   },
   "settings": {
     "type": "object",

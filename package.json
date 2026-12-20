@@ -30,7 +30,7 @@
     "release"
   ],
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/releaseArtifact.ts src/nativeRelease.ts src/mobileUpdate.ts src/googlePlay.ts src/appStoreConnect.ts src/infrastructure.ts src/ephemeralInfrastructure.ts src/edgeIngress.ts src/digitalocean.ts src/digitaloceanInfrastructure.ts src/digitaloceanEphemeralInfrastructure.ts src/digitaloceanIngress.ts src/gcp.ts src/gcpIngress.ts src/hetzner.ts src/hetznerInfrastructure.ts src/linode.ts src/linodeInfrastructure.ts src/vultr.ts src/vultrInfrastructure.ts src/dns.ts src/cloudflare.ts src/digitaloceanDns.ts src/hetznerDns.ts src/route53.ts src/tls.ts src/env.ts src/preview.ts src/managedPreview.ts --outdir dist --root src --sourcemap --target=bun && tsc --project tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts src/verified.ts --external @absolutejs/attest/compliance src/releaseArtifact.ts src/nativeRelease.ts src/mobileUpdate.ts src/googlePlay.ts src/appStoreConnect.ts src/infrastructure.ts src/ephemeralInfrastructure.ts src/edgeIngress.ts src/digitalocean.ts src/digitaloceanInfrastructure.ts src/digitaloceanEphemeralInfrastructure.ts src/digitaloceanIngress.ts src/gcp.ts src/gcpIngress.ts src/hetzner.ts src/hetznerInfrastructure.ts src/linode.ts src/linodeInfrastructure.ts src/vultr.ts src/vultrInfrastructure.ts src/dns.ts src/cloudflare.ts src/digitaloceanDns.ts src/hetznerDns.ts src/route53.ts src/tls.ts src/env.ts src/preview.ts src/managedPreview.ts --outdir dist --root src --sourcemap --target=bun && tsc --project tsconfig.build.json",
     "test": "bun test tests/",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"./**/*.{ts,json,md}\"",
@@ -46,7 +46,9 @@
     "@expo/code-signing-certificates": "0.0.6",
     "@types/bun": "^1.3.14",
     "prettier": "^3.8.3",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "@absolutejs/attest": "0.3.0",
+    "@absolutejs/compliance": "0.13.0"
   },
   "exports": {
     ".": {
@@ -204,7 +206,12 @@
       "import": "./manifest.mjs",
       "default": "./manifest.mjs"
     },
-    "./manifest.json": "./manifest.json"
+    "./manifest.json": "./manifest.json",
+    "./verified": {
+      "types": "./dist/verified.d.ts",
+      "import": "./dist/verified.js",
+      "default": "./dist/verified.js"
+    }
   },
   "files": [
     "CHANGELOG.md",
@@ -235,9 +242,24 @@
         ],
         "./env": [
           "syncEnvToTarget"
+        ],
+        "./verified": [
+          "createVerifiedDeployer"
         ]
       },
       "evidence": "deployment-readiness"
+    }
+  },
+  "peerDependencies": {
+    "@absolutejs/attest": "^0.3.0",
+    "@absolutejs/compliance": "^0.13.0"
+  },
+  "peerDependenciesMeta": {
+    "@absolutejs/attest": {
+      "optional": true
+    },
+    "@absolutejs/compliance": {
+      "optional": true
     }
   }
 }

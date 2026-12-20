@@ -53,6 +53,7 @@ export type UploadOptions = {
 export type Target = {
 	/** Human-readable description (e.g. "ssh root@droplet-1.example.com"). */
 	readonly description: string;
+	readonly sshHostKeyPinned?: boolean;
 	exec: (cmd: string, opts?: ExecOptions) => Promise<ExecResult>;
 	upload: (localPath: string, remotePath: string, opts?: UploadOptions) => Promise<void>;
 	close?: () => Promise<void>;
@@ -211,6 +212,8 @@ export type SshTargetOptions = {
 	port?: number;
 	/** Path to SSH identity file. Default: ssh's own search. */
 	identity?: string;
+	/** Require a previously pinned SSH host key in this known_hosts file. */
+	knownHosts?: string;
 	/** Extra flags appended to every `ssh` invocation. */
 	sshFlags?: string[];
 	/**
@@ -231,12 +234,15 @@ const sshTargetString = (options: SshTargetOptions): string => {
 	return `${user}@${options.host}`;
 };
 
-const sshBaseFlags = (options: SshTargetOptions): string[] => {
+const sshBaseFlags = (options: SshTargetOptions, scp = false): string[] => {
 	const flags: string[] = [];
-	if (options.port !== undefined && options.port !== 22) flags.push('-p', String(options.port));
+	if (options.port !== undefined && options.port !== 22) flags.push(scp ? '-P' : '-p', String(options.port));
 	if (options.identity !== undefined) flags.push('-i', options.identity);
-	// Never get stuck on a host-key prompt; treat unknown hosts as a fatal config issue rather than a UX detour.
-	flags.push('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new');
+	flags.push('-o', 'BatchMode=yes');
+	if (options.knownHosts !== undefined) {
+		if (!options.knownHosts || /[\s'"]/.test(options.knownHosts)) throw new Error('Invalid SSH known_hosts path');
+		flags.push('-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + options.knownHosts, '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no');
+	} else flags.push('-o', 'StrictHostKeyChecking=accept-new');
 	for (const flag of options.sshFlags ?? []) flags.push(flag);
 	return flags;
 };
@@ -255,10 +261,12 @@ const buildRemoteCmd = (cmd: string, opts: ExecOptions | undefined): string => {
 };
 
 export const sshTarget = (options: SshTargetOptions): Target => {
+	options = { ...options, sshFlags: options.sshFlags?.slice(), forwardEnv: options.forwardEnv?.slice() };
 	const remote = sshTargetString(options);
 	const useRsync = options.rsync ?? true;
 
 	return {
+		sshHostKeyPinned: Boolean(options.knownHosts),
 		description: `ssh ${remote}${options.port && options.port !== 22 ? `:${options.port}` : ''}`,
 		exec: async (cmd, opts) => {
 			const argv = ['ssh', ...sshBaseFlags(options)];
@@ -287,7 +295,7 @@ export const sshTarget = (options: SshTargetOptions): Target => {
 			if (opts?.exclude?.length || opts?.deleteOrphans) {
 				throw new Error('scp cannot honor exclusions or deleteOrphans. Use rsync or upload a prefiltered source.');
 			}
-			const argv = ['scp', '-r', ...sshBaseFlags(options), localPath, `${remote}:${remotePath}`];
+			const argv = ['scp', '-r', ...sshBaseFlags(options, true), localPath, `${remote}:${remotePath}`];
 			const result = await runSpawn(argv, { timeoutMs: 600_000 });
 			if (result.exitCode !== 0) {
 				throw new Error(`scp upload failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
