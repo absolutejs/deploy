@@ -6,6 +6,22 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Pin SSH host keys and support verified prebuilt deployments with checked recovery.",
+					"symbols": [
+						"Target",
+						"sshTarget",
+						"SshTargetOptions",
+						"inspectDeploymentReadiness"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.37.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "A certification verifier can return `artifactSha256`, the digest of the exact bytes it verified, and the registry keeps it with the certification; it was dropped before",
 					"symbols": [
 						"NativeReleaseCertificationProvenance"
