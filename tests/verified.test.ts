@@ -403,3 +403,54 @@ test("failed manual rollback reactivates the previous checked release and runs i
     await f.clean();
   }
 }, 30000);
+test("real Bun HTTP release probe and process recovery", async () => {
+  const f = await fixture();
+  let proc: Bun.Subprocess | undefined;
+  let url = "";
+  const stop = async () => {
+    if (proc) {
+      proc.kill();
+      await proc.exited;
+      proc = undefined;
+    }
+  };
+  try {
+    await f.add("good");
+    await f.add("bad");
+    const d = createVerifiedDeployer({
+      ...f.options,
+      processManager: {
+        stop,
+        reload: async (_, ctx) => {
+          await stop();
+          const child = Bun.spawn(
+            [
+              process.execPath,
+              "-e",
+              'const id=await Bun.file("app").text();const server=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>new Response(id,{status:id==="bad"?503:200})});console.log(server.url.href)',
+            ],
+            { cwd: ctx.currentPath, stdout: "pipe" },
+          );
+          proc = child;
+          const reader = child.stdout.getReader();
+          const { value } = await reader.read();
+          url = new TextDecoder().decode(value).trim();
+          if (!url.startsWith("http://127.0.0.1:"))
+            throw Error("Missing local probe URL");
+          reader.releaseLock();
+        },
+      },
+      healthyRelease: async () => {
+        const r = await fetch(url, { signal: AbortSignal.timeout(2000) });
+        if (!r.ok) throw Error("unhealthy");
+        return r.text();
+      },
+    });
+    await d.deploy("good", { firstDeployment: permit });
+    await expect(d.deploy("bad")).rejects.toThrow("restored");
+    expect(await (await fetch(url)).text()).toBe("good");
+  } finally {
+    await stop();
+    await f.clean();
+  }
+}, 30000);
