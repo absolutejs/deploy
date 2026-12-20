@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "A certification verifier can return `artifactSha256`, the digest of the exact bytes it verified, and the registry keeps it with the certification; it was dropped before",
+					"symbols": [
+						"NativeReleaseCertificationProvenance"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.36.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Report a powered-off server as \"stopped\" instead of \"terminated\" on DigitalOcean, GCP, Hetzner, Linode and Vultr. A stopped server still exists and still bills; a caller that read it as gone never destroyed it.",
 					"symbols": [

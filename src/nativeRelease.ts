@@ -95,6 +95,9 @@ export type NativeReleaseCertification = {
 };
 
 export type NativeReleaseCertificationProvenance = {
+  /** SHA-256 of the exact certification bytes the verifier checked, such as
+   *  `artifactSha256` from `@absolutejs/attest` 0.3. Recorded when given. */
+  artifactSha256?: string;
   issuer: string;
   subject: string;
   verifiedAt: string;
@@ -667,13 +670,19 @@ const parseCertificationProvenance = (
     typeof value.subject !== "string" ||
     value.subject.length === 0 ||
     typeof value.verificationId !== "string" ||
-    value.verificationId.length === 0
+    value.verificationId.length === 0 ||
+    (value.artifactSha256 !== undefined &&
+      (typeof value.artifactSha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(value.artifactSha256)))
   )
     throw new NativeReleaseRegistryError(
       "Native release certification provenance is invalid",
     );
 
   return {
+    ...(value.artifactSha256 !== undefined
+      ? { artifactSha256: value.artifactSha256 }
+      : {}),
     issuer: value.issuer,
     subject: value.subject,
     verifiedAt: value.verifiedAt,
