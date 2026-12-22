@@ -1,3 +1,4 @@
+import { recordDeployFailure, recordDeploySuccess } from './healthLog';
 import { completedRelease } from './readiness';
 /**
  * createDeployer — drives a step pipeline against a Target.
@@ -444,11 +445,14 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 				continue;
 			}
 
+			const healthKey = runOpts.rollback ? `rollback:${step.name}` : step.name;
 			try {
 				await step.run(ctx);
 				ctx.signal?.throwIfAborted();
 			} catch (error) {
 				const err = error instanceof Error ? error : new Error(String(error));
+				// Cancelled is the caller's choice, not a failure.
+				if (!ctx.signal?.aborted) recordDeployFailure('release', healthKey, error);
 				record.status = 'failed';
 				record.failedStep = step.name;
 				record.endedAt = clock();
@@ -458,6 +462,7 @@ export const createDeployer = (options: DeployerOptions): Deployer => {
 				throw err;
 			}
 
+			recordDeploySuccess('release', healthKey);
 			const durationMs = clock() - stepStartedAt;
 			stepDurations.push({ durationMs, name: step.name });
 			completedSteps.push(step.name);

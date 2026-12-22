@@ -1,3 +1,4 @@
+import { providerFetch } from "./providerFetch";
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import path from "node:path";
 import type {
@@ -350,7 +351,7 @@ export const createAppStoreConnectClient = (options: {
   clock?: () => Date;
   fetch?: typeof fetch;
 }): AppStoreConnectClient => {
-  const requestFetch = options.fetch ?? fetch;
+  const requestFetch = providerFetch("app-store-connect", options.fetch);
   const token = createTokenProvider(
     options.auth,
     options.clock ?? (() => new Date()),

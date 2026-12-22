@@ -851,6 +851,36 @@ constructor change.
 - Zero-downtime port-swap (start new release on a fresh port, then nginx-reload). The default pipeline does stop-then-start; for true zero-downtime, replace the `restart` step.
 - Secrets injection (use `@absolutejs/secrets` alongside, or set them as systemd `Environment=` lines).
 
+## Health
+
+`@absolutejs/deploy/health` has checks for `@absolutejs/health`. Nothing to
+wire: every cloud and store client (DigitalOcean, Cloudflare, Hetzner and
+Hetzner DNS, Linode, Vultr, GCP, App Store Connect, Google Play, ACME) gives
+each call a 30-second deadline, unless the request carries its own `signal`,
+and records its answers; cloud targets record provisioning; deployers record
+each step of each release.
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createDeployHealthChecks } from "@absolutejs/deploy/health";
+
+const checker = createHealthChecker({ checks: createDeployHealthChecks() });
+```
+
+| Check | Watches | Fails |
+| --- | --- | --- |
+| `deploy_providers` | each provider's API answers | 3 in a row or half of at least 5; at once for refused credentials or a reached limit |
+| `deploy_provisioning` | new servers: refused, never ready (timeout), never answering SSH (down) | 3 in a row or half of at least 5 |
+| `deploy_releases` | the deployer's own steps (`prepare`, `upload`, `link`) and rollbacks | 3 in a row or half of at least 5 |
+| `deploy_app_steps` | `install`, `build`, `restart`, `verify` and custom steps | only for a full or read-only disk; otherwise it warns, since it's usually the app's code |
+
+A provider's 404 or 422 is an answer about the request and counts as working,
+except a 4xx saying the account is at its limit (DigitalOcean's droplet limit,
+Hetzner's `resource_limit_exceeded`), which is `quota`. A cancelled release
+counts as neither. Each step is judged by itself, so a later success clears
+it. Messages name providers, steps and outcome kinds only: never a token,
+host, path or command output.
+
 ## Architectural role
 
 - **`@absolutejs/runtime`** — in-process child-spawning. Use it INSIDE the deployed app for multi-tenant work; `@absolutejs/deploy` is what gets the app onto the box.

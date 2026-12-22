@@ -21,6 +21,7 @@
  *      hit Let's Encrypt's account-creation rate limit)
  */
 
+import { providerFetch } from './providerFetch';
 import { X509Certificate } from 'node:crypto';
 import type { Target } from './targets';
 import type { DnsProvider } from './dns';
@@ -534,7 +535,7 @@ export const issueCertificate = async (
 ): Promise<IssuedCertificate> => {
 	const log = options.onLog ?? (() => {});
 	const sleep = options.sleep ?? defaultSleep;
-	const fetcher = options.fetch ?? fetch;
+	const fetcher = providerFetch("acme", options.fetch);
 	const directoryUrl = options.directoryUrl ?? LETSENCRYPT_PRODUCTION;
 	const pollMs = options.pollIntervalMs ?? 3_000;
 	const dnsDelay = options.dnsPropagationDelayMs ?? 30_000;
@@ -786,7 +787,7 @@ export const issueCertificate = async (
 };
 
 const fetchNonce = async (
-	fetcher: typeof fetch,
+	fetcher: (input: string, init?: RequestInit) => Promise<Response>,
 	url: string
 ): Promise<string> => {
 	const response = await fetcher(url, { method: 'HEAD' });

@@ -23,6 +23,7 @@
  * on the way out.
  */
 
+import { recordDeployFailure, recordDeployProblem, recordDeploySuccess } from './healthLog';
 import type { Target } from './targets';
 import { sshTarget } from './targets';
 
@@ -80,6 +81,9 @@ export type CloudTargetOptions = {
 	 * every log line so multi-provider deploys distinguish output.
 	 */
 	logPrefix: string;
+	/** The provider's name in `deploy_provisioning`. Default: the log prefix
+	 *  without its brackets. */
+	provider?: string;
 	/**
 	 * Provider's word for the entity in log copy — `'droplet'` for DO,
 	 * `'server'` for Hetzner. Preserves provider-accurate output.
@@ -142,7 +146,40 @@ const defaultProbeSsh = async (host: string, port: number): Promise<boolean> => 
  * pipeline. Provider-specific adapters wire their `CloudTargetHooks`
  * + their option-shape mapping and return a typed result.
  */
+export class CloudTargetTimeoutError extends Error {
+	readonly stage: 'ready' | 'ssh';
+
+	constructor(message: string, stage: 'ready' | 'ssh') {
+		super(message);
+		this.name = 'CloudTargetTimeoutError';
+		this.stage = stage;
+	}
+}
+
+/**
+ * The shared pipeline, recorded for `deploy_provisioning`: a server that
+ * never becomes ready is the provider's fault (timeout); one that's ready
+ * but never answers SSH is unreachable (down); anything else is whatever
+ * the provider's API said.
+ */
 export const createCloudTarget = async <Server, Id = number>(
+	hooks: CloudTargetHooks<Server, Id>,
+	options: CloudTargetOptions
+): Promise<CloudTargetResult<Id>> => {
+	const provider = options.provider ?? options.logPrefix.replace(/^\[|\]$/gu, '');
+	try {
+		const target = await provisionCloudTarget(hooks, options);
+		recordDeploySuccess('provision', provider);
+		return target;
+	} catch (error) {
+		if (error instanceof CloudTargetTimeoutError)
+			recordDeployProblem('provision', provider, error.stage === 'ready' ? 'timeout' : 'down');
+		else recordDeployFailure('provision', provider, error);
+		throw error;
+	}
+};
+
+const provisionCloudTarget = async <Server, Id = number>(
 	hooks: CloudTargetHooks<Server, Id>,
 	options: CloudTargetOptions
 ): Promise<CloudTargetResult<Id>> => {
@@ -174,8 +211,9 @@ export const createCloudTarget = async <Server, Id = number>(
 	let ipv4 = hooks.getIpv4(current);
 	while (!hooks.isReady(current) || ipv4 === undefined) {
 		if (now() - provisionStart > provisionTimeout) {
-			throw new Error(
-				`${prefix} provision timeout after ${provisionTimeout}ms — ${noun} ${hooks.getId(current)} status "${hooks.getStatus(current)}", ipv4 ${ipv4 ?? '(unassigned)'}`
+			throw new CloudTargetTimeoutError(
+				`${prefix} provision timeout after ${provisionTimeout}ms — ${noun} ${hooks.getId(current)} status "${hooks.getStatus(current)}", ipv4 ${ipv4 ?? '(unassigned)'}`,
+				'ready'
 			);
 		}
 		await sleep(pollMs);
@@ -191,8 +229,9 @@ export const createCloudTarget = async <Server, Id = number>(
 	const sshStart = now();
 	while (!(await probeSsh(ipv4, port))) {
 		if (now() - sshStart > sshTimeout) {
-			throw new Error(
-				`${prefix} SSH readiness timeout after ${sshTimeout}ms — ${ipv4}:${port} did not accept connections`
+			throw new CloudTargetTimeoutError(
+				`${prefix} SSH readiness timeout after ${sshTimeout}ms — ${ipv4}:${port} did not accept connections`,
+				'ssh'
 			);
 		}
 		await sleep(pollMs);

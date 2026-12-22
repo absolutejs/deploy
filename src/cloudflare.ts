@@ -13,6 +13,7 @@
  * `api.cloudflare.com/client/v4`.
  */
 
+import { providerFetch } from './providerFetch';
 import type {
 	DnsProvider,
 	DnsRecord,
@@ -77,7 +78,7 @@ export const createCloudflareClient = (
 	options: { baseUrl?: string; fetch?: typeof fetch } = {}
 ): CloudflareClientLike => {
 	const base = options.baseUrl ?? CLOUDFLARE_API_BASE;
-	const f = options.fetch ?? fetch;
+	const f = providerFetch("cloudflare", options.fetch);
 	return {
 		request: async <T>(
 			method: 'GET' | 'POST' | 'PUT' | 'DELETE',

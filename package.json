@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/deploy",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "description": "Generic Bun-project deploy pipeline. A Target (localTarget / sshTarget) is anywhere you can exec + upload — DigitalOcean droplets, Linode, Hetzner, Vultr, your own boxes. Bundled pipeline: prepare → upload → install → build → link → restart → verify. Atomic symlink swap, release history, prune, hooks. SSH shells out to system ssh/rsync — zero ssh2 deps.",
   "repository": {
     "type": "git",
@@ -30,7 +30,7 @@
     "release"
   ],
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/verified.ts --external @absolutejs/attest/compliance src/releaseArtifact.ts src/nativeRelease.ts src/mobileUpdate.ts src/googlePlay.ts src/appStoreConnect.ts src/infrastructure.ts src/ephemeralInfrastructure.ts src/edgeIngress.ts src/digitalocean.ts src/digitaloceanInfrastructure.ts src/digitaloceanEphemeralInfrastructure.ts src/digitaloceanIngress.ts src/gcp.ts src/gcpIngress.ts src/hetzner.ts src/hetznerInfrastructure.ts src/linode.ts src/linodeInfrastructure.ts src/vultr.ts src/vultrInfrastructure.ts src/dns.ts src/cloudflare.ts src/digitaloceanDns.ts src/hetznerDns.ts src/route53.ts src/tls.ts src/env.ts src/preview.ts src/managedPreview.ts --outdir dist --root src --sourcemap --target=bun && tsc --project tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts src/verified.ts --external @absolutejs/attest/compliance src/releaseArtifact.ts src/nativeRelease.ts src/mobileUpdate.ts src/googlePlay.ts src/appStoreConnect.ts src/infrastructure.ts src/ephemeralInfrastructure.ts src/edgeIngress.ts src/digitalocean.ts src/digitaloceanInfrastructure.ts src/digitaloceanEphemeralInfrastructure.ts src/digitaloceanIngress.ts src/gcp.ts src/gcpIngress.ts src/hetzner.ts src/hetznerInfrastructure.ts src/linode.ts src/linodeInfrastructure.ts src/vultr.ts src/vultrInfrastructure.ts src/dns.ts src/cloudflare.ts src/digitaloceanDns.ts src/hetznerDns.ts src/route53.ts src/tls.ts src/env.ts src/health.ts src/preview.ts src/managedPreview.ts --outdir dist --root src --sourcemap --target=bun && tsc --project tsconfig.build.json",
     "test": "bun test tests/",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"./**/*.{ts,json,md}\"",
@@ -48,7 +48,8 @@
     "prettier": "^3.8.3",
     "typescript": "^6.0.3",
     "@absolutejs/attest": "0.3.0",
-    "@absolutejs/compliance": "0.13.0"
+    "@absolutejs/compliance": "0.13.0",
+    "@absolutejs/health": "0.7.0"
   },
   "exports": {
     ".": {
@@ -105,6 +106,11 @@
       "types": "./dist/googlePlay.d.ts",
       "import": "./dist/googlePlay.js",
       "default": "./dist/googlePlay.js"
+    },
+    "./health": {
+      "types": "./dist/health.d.ts",
+      "import": "./dist/health.js",
+      "default": "./dist/health.js"
     },
     "./app-store-connect": {
       "types": "./dist/appStoreConnect.d.ts",
@@ -252,13 +258,17 @@
   },
   "peerDependencies": {
     "@absolutejs/attest": "^0.3.0",
-    "@absolutejs/compliance": "^0.13.0"
+    "@absolutejs/compliance": "^0.13.0",
+    "@absolutejs/health": ">=0.6.0 <0.8.0"
   },
   "peerDependenciesMeta": {
     "@absolutejs/attest": {
       "optional": true
     },
     "@absolutejs/compliance": {
+      "optional": true
+    },
+    "@absolutejs/health": {
       "optional": true
     }
   }
