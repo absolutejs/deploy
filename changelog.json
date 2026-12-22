@@ -6,6 +6,27 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Deployment says what failed, and never hangs on a cloud API. Every cloud and store client (DigitalOcean, Cloudflare, Hetzner, Hetzner DNS, Linode, Vultr, GCP, App Store Connect, Google Play, ACME) gives each call a 30-second deadline unless the request carries its own signal. Cloud targets (DigitalOcean, Hetzner, Linode, Vultr) say whether a server never became ready or never answered SSH. New @absolutejs/deploy/health: deploy_providers (each provider judged by its answers; refused credentials and a reached account limit such as DigitalOcean's droplet limit fail at once), deploy_provisioning, deploy_releases (the deployer's own prepare/upload/link steps and rollbacks) and deploy_app_steps (install/build/restart/verify warn only, unless the disk is full or read-only). A cancelled release counts as neither. @absolutejs/health is an optional peer.",
+					"symbols": [
+						"createDeployHealthChecks"
+					]
+				},
+				{
+					"kind": "changed",
+					"summary": "digitalOceanCpuClass's return type and inspectDeploymentReadiness's migration field list the same members in a different order (rebuilt with current TypeScript); nothing about either changed.",
+					"symbols": [
+						"digitalOceanCpuClass",
+						"inspectDeploymentReadiness"
+					]
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.38.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Pin SSH host keys and support verified prebuilt deployments with checked recovery.",
 					"symbols": [
 						"Target",

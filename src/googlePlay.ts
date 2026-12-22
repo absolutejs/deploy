@@ -1,3 +1,4 @@
+import { providerFetch } from "./providerFetch";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { GoogleAuth } from "google-auth-library";
@@ -372,7 +373,7 @@ export const createGooglePlayClient = (
 ): GooglePlayClient => {
   const auth: GooglePlayAuth =
     dependencies.auth ?? new GoogleAuth({ scopes: [ANDROID_PUBLISHER_SCOPE] });
-  const request = dependencies.fetch ?? fetch;
+  const request = providerFetch("google-play", dependencies.fetch);
   const authorizedFetch = async (url: string, init: RequestInit = {}) => {
     const client = await auth.getClient();
     const authHeaders = await client.getRequestHeaders(url);

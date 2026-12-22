@@ -9,6 +9,7 @@
  * and DO/Hetzner (fingerprints/ids/names).
  */
 
+import { providerFetch } from './providerFetch';
 import type { Target } from './targets';
 import { createCloudTarget, type CloudTargetHooks } from './cloudTarget';
 
@@ -108,7 +109,7 @@ export const createVultrClient = (
 	options: { baseUrl?: string; fetch?: typeof fetch } = {}
 ): VultrClientLike => {
 	const base = options.baseUrl ?? VULTR_API_BASE;
-	const f = options.fetch ?? fetch;
+	const f = providerFetch("vultr", options.fetch);
 	return {
 		request: async <T>(
 			method: 'GET' | 'POST' | 'DELETE' | 'PATCH',

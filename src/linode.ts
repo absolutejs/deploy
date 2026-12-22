@@ -10,6 +10,7 @@
  * hard dep. Default client uses `fetch` against `api.linode.com/v4`.
  */
 
+import { providerFetch } from './providerFetch';
 import type { Target } from './targets';
 import { createCloudTarget, type CloudTargetHooks } from './cloudTarget';
 
@@ -124,7 +125,7 @@ export const createLinodeClient = (
 	options: { baseUrl?: string; fetch?: typeof fetch } = {}
 ): LinodeClientLike => {
 	const base = options.baseUrl ?? LINODE_API_BASE;
-	const f = options.fetch ?? fetch;
+	const f = providerFetch("linode", options.fetch);
 	return {
 		request: async <T>(
 			method: 'GET' | 'POST' | 'DELETE',

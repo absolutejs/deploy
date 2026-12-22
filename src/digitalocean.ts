@@ -21,6 +21,7 @@
  * `api.digitalocean.com`; pass your own for retry / observability.
  */
 
+import { providerFetch } from "./providerFetch";
 import type { Target } from "./targets";
 import { createCloudTarget, type CloudTargetHooks } from "./cloudTarget";
 
@@ -174,7 +175,7 @@ export const createDigitalOceanClient = (
   options: { baseUrl?: string; fetch?: typeof fetch } = {},
 ): DigitalOceanClientLike => {
   const base = options.baseUrl ?? DO_API_BASE;
-  const f = options.fetch ?? fetch;
+  const f = providerFetch("digitalocean", options.fetch);
   return {
     request: async <T>(
       method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
@@ -484,6 +485,7 @@ export const digitalOceanTarget = async (
       `digitalocean droplet "${options.name}" (${sshDescription})`,
     entityWord: "droplet",
     logPrefix: "[do]",
+    provider: "digitalocean",
     name: options.name,
     region: options.region,
     ...(options.user !== undefined ? { user: options.user } : {}),

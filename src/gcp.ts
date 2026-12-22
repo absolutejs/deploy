@@ -5,6 +5,7 @@
  * an immutable instance template. This adapter owns provider inventory and
  * lifecycle only; deployment and host-agent orchestration compose above it.
  */
+import { providerFetch } from "./providerFetch";
 import { GoogleAuth } from "google-auth-library";
 import type {
   InfrastructureNode,
@@ -45,7 +46,7 @@ export const createGcpIdentityTokenRequest = (
   } = {},
 ): GcpIdentityTokenRequest => {
   const auth: GcpIdentityAuth = dependencies.auth ?? new GoogleAuth();
-  const request = dependencies.fetch ?? fetch;
+  const request = providerFetch("gcp", dependencies.fetch);
 
   return async (audience, url, init) => {
     const client = await auth.getIdTokenClient(audience);

@@ -16,6 +16,7 @@
  * `'api.example.com'`).
  */
 
+import { providerFetch } from './providerFetch';
 import type {
 	DnsProvider,
 	DnsRecord,
@@ -63,7 +64,7 @@ export const createHetznerDnsClient = (
 	options: { baseUrl?: string; fetch?: typeof fetch } = {}
 ): HetznerDnsClientLike => {
 	const base = options.baseUrl ?? HETZNER_DNS_API_BASE;
-	const f = options.fetch ?? fetch;
+	const f = providerFetch("hetzner-dns", options.fetch);
 	return {
 		request: async <T>(
 			method: 'GET' | 'POST' | 'PUT' | 'DELETE',

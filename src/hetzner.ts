@@ -22,6 +22,7 @@
  * `api.hetzner.cloud/v1`; pass your own for retry / observability.
  */
 
+import { providerFetch } from './providerFetch';
 import type { Target } from './targets';
 import { createCloudTarget, type CloudTargetHooks } from './cloudTarget';
 
@@ -149,7 +150,7 @@ export const createHetznerClient = (
 	options: { baseUrl?: string; fetch?: typeof fetch } = {}
 ): HetznerClientLike => {
 	const base = options.baseUrl ?? HETZNER_API_BASE;
-	const f = options.fetch ?? fetch;
+	const f = providerFetch("hetzner", options.fetch);
 	return {
 		request: async <T>(
 			method: 'GET' | 'POST' | 'DELETE',
