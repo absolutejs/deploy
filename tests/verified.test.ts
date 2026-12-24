@@ -165,6 +165,7 @@ test("first activation requires both receipts, explicit approval, diagnostics an
     for (const patch of [
       { verification: { ...data.verification, verifiedAt: 1 } },
       { receipt: { ...data.receipt, signatureOfCompactJson: "bad" } },
+      { migrations: { pending: 0, failed: 0, rollbackCompatible: true } },
       { migrations: { pending: 1, failed: 0, rollbackCompatible: true } },
       { expected: { ...data.expected, target: "other" } },
       { release: { ...data.release, configurationSha256: sha("other") } },

@@ -70,7 +70,7 @@ test("only the pinned source, environment, runtime, artifact and diagnostics mat
       runtime: true,
       diagnostics: true,
       artifact: true,
-      migration: "ready",
+      migration: "blocked",
       recovery: true,
     });
     expect(JSON.stringify(valid)).not.toContain("PRIVATE_MARKER");

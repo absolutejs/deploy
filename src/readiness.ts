@@ -1,3 +1,4 @@
+import { inspectMigration, type MigrationAuthority } from "./gate";
 import { createPublicKey, verify } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { stat } from "node:fs/promises";
@@ -51,6 +52,8 @@ type ReadinessInput = {
   diagnosticsPath: string;
   observedAt: number;
   migrations: MigrationState;
+  migrationAuthority?: MigrationAuthority;
+  candidateId?: string;
   rollback: { releaseId: string; record: ReleaseRecord | null };
 };
 export async function inspectDeploymentReadiness(input: ReadinessInput) {
@@ -108,12 +111,23 @@ export async function inspectBuild(input: Omit<ReadinessInput, "rollback">) {
         !!signed[key].trim() &&
         signed[key] === expected[key],
     );
+  let proof;
+  if (migrations !== "not-required" && input.candidateId && signed?.artifact) {
+    try {
+      proof = await inspectMigration(input.migrationAuthority, {
+        release: input.candidateId,
+        target: expected.target,
+        artifact: signed.artifact.sha256,
+      });
+    } catch {}
+  }
   const migration =
     migrations === "not-required"
       ? "not-required"
       : migrations?.failed === 0 &&
           migrations.pending === 0 &&
-          migrations.rollbackCompatible === true
+          migrations.rollbackCompatible === true &&
+          proof
         ? "ready"
         : "blocked";
   const artifact =
@@ -138,6 +152,21 @@ export async function inspectBuild(input: Omit<ReadinessInput, "rollback">) {
     artifact,
     diagnostics,
     migration,
+    ...(migration === "ready" && proof
+      ? {
+          migrationSafety: {
+            backup: true,
+            restored: true,
+            reconciled: true,
+            read: true,
+            write: true,
+            revision: true,
+            checkedAt: proof.checkedAt,
+            expiresAt: proof.expiresAt,
+            attempt: proof.attempt,
+          },
+        }
+      : {}),
   } as const;
 }
 
