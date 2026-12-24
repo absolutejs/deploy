@@ -1,3 +1,6 @@
+export * from "./gate";
+export * from "./backups";
+import { inspectMigration, type MigrationAuthority } from "./gate";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,6 +32,7 @@ export type DeploymentAction =
   | "recover";
 export type OperatorApproval = { operator: string; reason: string };
 export type VerifiedOptions = {
+  migrationAuthority?: MigrationAuthority;
   appName: string;
   rootPath: string;
   target: Target;
@@ -246,6 +250,8 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
       await copyFile(archivePath, archive);
       const report = await inspectBuild({
         ...data,
+        candidateId: id,
+        migrationAuthority: options.migrationAuthority,
         artifactPath: archive,
         observedAt: Date.now(),
       });
@@ -280,6 +286,7 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
         );
         requireThat(
           prior?.binding === binding &&
+            prior.migrationAttempt === report.migrationSafety?.attempt &&
             prior.id === id &&
             prior.status === "completed" &&
             typeof prior.legacy === "boolean",
@@ -303,11 +310,24 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
         await run("mkdir " + lock + "/upload");
         await target.upload(source, lock + "/upload");
       }
-      const check = async (path: string) =>
+      const migrationAttempt = report.migrationSafety?.attempt;
+      const check = async (path: string) => {
+        if (migrationAttempt) {
+          const proof = await inspectMigration(options.migrationAuthority, {
+            release: id,
+            target: targetId,
+            artifact: release.binarySha256,
+          });
+          requireThat(
+            proof.attempt === migrationAttempt,
+            "migration authorization changed",
+          );
+        }
         requireThat(
           (await inventory(target, path, legacy, expected)) === tree,
           "target files changed",
         );
+      };
       await check(existing ?? stage ?? ctx(id).releasePath);
       return {
         check,
@@ -316,6 +336,7 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
           id,
           binding,
           legacy,
+          migrationAttempt,
           receiptId: receipt.id,
           verifiedAt: receipt.verifiedAt,
           artifact: release.binarySha256,
@@ -324,6 +345,21 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
+  };
+  const inspectMigrationRecovery = async (
+    attempt: string,
+    failed: string,
+    previous: string | null,
+  ) => {
+    requireThat(
+      (await options.migrationAuthority?.holdAndVerifyRecovery({
+        attempt,
+        failed,
+        previous,
+        target: targetId,
+      })) === true,
+      "writer hold and rollback compatibility required",
+    );
   };
   const switchTo = async (id: string, from: string | null) => {
     requireThat((await active()) === from, "active release changed");
@@ -415,6 +451,12 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
           "pending attempt mismatch",
         );
         const failed = assertReleaseId(journal.id);
+        if (journal.migrationAttempt)
+          await inspectMigrationRecovery(
+            journal.migrationAttempt,
+            failed,
+            journal.previous,
+          );
         const fallback =
           journal.previous === null ? null : assertReleaseId(journal.previous);
         requireThat(failed !== fallback, "invalid pending release");
@@ -501,12 +543,20 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
           action === "deploy" ? stage : undefined,
         );
         requireThat(
-          fresh.identity.binding === candidate.identity.binding,
+          fresh.identity.binding === candidate.identity.binding &&
+            fresh.identity.migrationAttempt ===
+              candidate.identity.migrationAttempt,
           "evidence changed during transfer",
         );
       }
       await log("prepared", candidate.identity);
-      await write(pending, { action, attempt, id, previous });
+      await write(pending, {
+        action,
+        attempt,
+        id,
+        previous,
+        migrationAttempt: candidate.identity.migrationAttempt,
+      });
       if (action === "deploy") await run(`mv -T ${stage} ${path}`);
       try {
         await candidate.check(path);
@@ -524,6 +574,12 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
       } catch (error) {
         let outcome = "unchanged";
         try {
+          if (candidate.identity.migrationAttempt)
+            await inspectMigrationRecovery(
+              candidate.identity.migrationAttempt,
+              id,
+              previous,
+            );
           outcome = await recover(id, previous, attempt, action === "deploy");
         } catch (recoveryError) {
           await log("recovery-failed", candidate.identity);
