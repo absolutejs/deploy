@@ -142,3 +142,32 @@ test("SQLite backup is independently readable after a later write", async () => 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("enrolled migration rechecks protection under the writer fence", async () => {
+  for (const failAt of [1, 2, 3, 4]) {
+    const { host, state } = fixture();
+    let count = 0;
+    host.recoveryAuthority = {
+      scope: d,
+      inspect: async (target) => {
+        expect(target).toBe(plan.target);
+        const now = Date.now();
+        return {
+          package: "@absolutejs/recovery",
+          contract: 1,
+          kind: "recovery-readiness",
+          healthy: ++count !== failAt,
+          scope: d,
+          observedAt: now,
+          backupAt: now,
+          drillAt: now,
+          expiresAt: now + 93600000,
+        };
+      },
+    };
+    if (failAt === 4) await runVerifiedMigration(plan, host);
+    else await expect(runVerifiedMigration(plan, host)).rejects.toThrow();
+    expect(state().calls).toBe(failAt >= 3 ? 1 : 0);
+    expect(state().review).toBe(failAt === 2 || failAt === 3);
+  }
+});

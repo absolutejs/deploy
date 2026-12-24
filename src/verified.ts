@@ -1,3 +1,5 @@
+export * from "./protection";
+import { inspectProtection, type RecoveryAuthority } from "./protection";
 export * from "./gate";
 export * from "./backups";
 import { inspectMigration, type MigrationAuthority } from "./gate";
@@ -25,13 +27,10 @@ export type VerifiedEvidence = Omit<Build, "observedAt" | "artifactPath"> & {
   verifierPublicKey: string;
 };
 export type DeploymentAction =
-  | "deploy"
-  | "migrate"
-  | "rollback"
-  | "standby"
-  | "recover";
+  "deploy" | "migrate" | "rollback" | "standby" | "recover";
 export type OperatorApproval = { operator: string; reason: string };
 export type VerifiedOptions = {
+  recoveryAuthority?: RecoveryAuthority;
   migrationAuthority?: MigrationAuthority;
   appName: string;
   rootPath: string;
@@ -252,6 +251,7 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
         ...data,
         candidateId: id,
         migrationAuthority: options.migrationAuthority,
+        recoveryAuthority: options.recoveryAuthority,
         artifactPath: archive,
         observedAt: Date.now(),
       });
@@ -265,6 +265,10 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
           report.migration !== "blocked",
         "build, diagnostics or migration rejected",
       );
+      if (report.protection?.healthy === false)
+        console.warn(
+          "Recovery protection is unavailable or overdue for this deployment.",
+        );
       await extractReleaseArtifact({
         archivePath: archive,
         destination: source,
@@ -313,6 +317,16 @@ export function createVerifiedDeployer(options: VerifiedOptions) {
       const migrationAttempt = report.migrationSafety?.attempt;
       const check = async (path: string) => {
         if (migrationAttempt) {
+          if (options.recoveryAuthority !== undefined) {
+            const fresh = await inspectProtection(
+              options.recoveryAuthority,
+              targetId,
+            );
+            requireThat(
+              fresh.healthy && fresh.scope === report.protection?.scope,
+              "recovery evidence unavailable or changed",
+            );
+          }
           const proof = await inspectMigration(options.migrationAuthority, {
             release: id,
             target: targetId,
