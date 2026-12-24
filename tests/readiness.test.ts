@@ -62,6 +62,18 @@ test("only the pinned source, environment, runtime, artifact and diagnostics mat
     };
     await Bun.write(input.artifactPath, "build");
     await Bun.write(input.diagnosticsPath, "logs");
+    const warning = await inspectDeploymentReadiness({
+      ...input,
+      migrations: "not-required",
+      recoveryAuthority: {
+        scope: "a".repeat(64),
+        inspect: async () => {
+          throw Error("sensitive");
+        },
+      },
+    });
+    expect(warning.migration).toBe("not-required");
+    expect(warning.protection?.healthy).toBe(false);
     const valid = await inspectDeploymentReadiness(input);
     expect(valid).toMatchObject({
       signature: true,

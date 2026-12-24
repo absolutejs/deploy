@@ -1,3 +1,4 @@
+import { inspectProtection, type RecoveryAuthority } from "./protection";
 import { createHash, randomUUID } from "node:crypto";
 
 export type MigrationTarget = {
@@ -105,11 +106,10 @@ export function migrationProbe(
 }
 export type MigrationAttempt = MigrationPlan & { attempt: string };
 export type MigrationHost<T> = {
+  recoveryAuthority?: RecoveryAuthority;
   // CAS before external work. An abandoned claim must block new attempts until reviewed.
   claim: (p: MigrationAttempt) => Promise<boolean>;
-  restore: (
-    p: MigrationAttempt,
-  ) => Promise<{
+  restore: (p: MigrationAttempt) => Promise<{
     backup: string;
     isolatedDatabase: string;
     source: string;
@@ -159,6 +159,15 @@ export async function runVerifiedMigration<T>(
 ) {
   const p = Object.freeze({ ...structuredClone(plan), attempt: randomUUID() });
   validate(p);
+  const authority = host.recoveryAuthority;
+  const scope = authority?.scope;
+  const checkRecovery = async () => {
+    if (authority !== undefined) {
+      const result = await inspectProtection(authority, p.target);
+      requireEvidence(result.healthy && result.scope === scope);
+    }
+  };
+  await checkRecovery();
   requireEvidence((await host.claim(p)) === true);
   try {
     const { backup, isolatedDatabase, source, restored } =
@@ -191,6 +200,7 @@ export async function runVerifiedMigration<T>(
           (mode === "journal" || (mode === "frozen" && baseline === source)),
       );
       requireEvidence((await host.authorized(tx, p, revision)) === true);
+      await checkRecovery();
       validate(p);
       await host.apply(tx, p);
       const result = await host.snapshot(tx, p);
@@ -214,6 +224,7 @@ export async function runVerifiedMigration<T>(
         (await host.snapshot(tx, p)) === result &&
           (await host.authorized(tx, p, revision)) === true,
       );
+      await checkRecovery();
       validate(p);
       const proof = {
         ...identity,

@@ -1,3 +1,4 @@
+import { inspectProtection, type RecoveryAuthority } from "./protection";
 import { inspectMigration, type MigrationAuthority } from "./gate";
 import { createPublicKey, verify } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -52,6 +53,7 @@ type ReadinessInput = {
   diagnosticsPath: string;
   observedAt: number;
   migrations: MigrationState;
+  recoveryAuthority?: RecoveryAuthority;
   migrationAuthority?: MigrationAuthority;
   candidateId?: string;
   rollback: { releaseId: string; record: ReleaseRecord | null };
@@ -121,13 +123,18 @@ export async function inspectBuild(input: Omit<ReadinessInput, "rollback">) {
       });
     } catch {}
   }
+  const protection =
+    input.recoveryAuthority === undefined
+      ? undefined
+      : await inspectProtection(input.recoveryAuthority, expected.target);
   const migration =
     migrations === "not-required"
       ? "not-required"
       : migrations?.failed === 0 &&
           migrations.pending === 0 &&
           migrations.rollbackCompatible === true &&
-          proof
+          proof &&
+          protection?.healthy !== false
         ? "ready"
         : "blocked";
   const artifact =
@@ -152,6 +159,7 @@ export async function inspectBuild(input: Omit<ReadinessInput, "rollback">) {
     artifact,
     diagnostics,
     migration,
+    ...(protection ? { protection } : {}),
     ...(migration === "ready" && proof
       ? {
           migrationSafety: {
