@@ -1018,3 +1018,11 @@ Configure recoveryAuthority from @absolutejs/recovery on the host of runVerified
 ### 0.40 migration
 
 For enrolled projects use Recovery 0.3 managedRecovery and managedProject with contract 2 evidence. Stop old writers, review and re-archive all retained backups, verify a fresh full daily restore, run the weekly exercise and attest the offline key test before cutover. The host must supply the complete roster and enforce enrollment independently. Missing, stale or contract 1 evidence from an enrolled authority blocks migration. Ordinary deployment warns. Never remove the authority to bypass a failed gate.
+
+## Reviewed disaster recovery
+
+Use executeRecoveryStep and lookupRecoveryStep from @absolutejs/deploy/verified with the host's pinned Recovery 0.5 controller. This opt-in workflow is separate from application release rollback. Never invoke it automatically from a failed deployment. Retain existing artifact verification, health and migration checks.
+
+Pass only a verified RecoveryStep and its approved challenge. Bind inspect to the current controller revision and frozen comparison. The host checks the exact application artifact, isolation, old writer hold, DNS authority and two independent operators. Map execute to Cutover.execute and enforce a single controller claim, with no client retries. Persist the challenge and action in the protected host ledger. Lookup must independently match the claimed and completed revisions with the same challenge and action. It requires read permission even after approval expiry.
+
+A routed result still requires DNS confirmation, independent traffic and application probes and a separate two-person release challenge. On review use lookup only, keep writes held and resolve the uncertain controller operation with independent evidence. Rollback needs a new freeze, inventory, comparison and approvals. Never overwrite the original environment.
