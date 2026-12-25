@@ -1,8 +1,6 @@
 export type RecoveryAuthority = {
   scope: string;
-  inspect(
-    target: string,
-  ): Promise<{
+  inspect(target: string): Promise<{
     kind: string;
     package: string;
     contract: number;
@@ -12,6 +10,10 @@ export type RecoveryAuthority = {
     expiresAt: number;
     backupAt?: number;
     drillAt?: number;
+    exerciseAt?: number;
+    offlineAt?: number;
+    offlineDue?: number;
+    retentionAt?: number;
   }>;
 };
 
@@ -34,12 +36,21 @@ export async function inspectProtection(
         }),
       ]),
     );
-    const { backupAt, drillAt, expiresAt, observedAt } = report;
+    const {
+      exerciseAt,
+      offlineAt,
+      offlineDue,
+      retentionAt,
+      backupAt,
+      drillAt,
+      expiresAt,
+      observedAt,
+    } = report;
     const now = Date.now();
     if (
       report.package !== "@absolutejs/recovery" ||
       report.kind !== "recovery-readiness" ||
-      report.contract !== 1 ||
+      report.contract !== 2 ||
       report.scope !== scope ||
       report.healthy !== true ||
       typeof backupAt !== "number" ||
@@ -51,10 +62,43 @@ export async function inspectProtection(
       observedAt > now ||
       now - observedAt > 60000 ||
       expiresAt <= now ||
-      expiresAt !== Math.min(backupAt + 93600000, drillAt + 691200000)
+      !(
+        typeof exerciseAt === "number" &&
+        typeof offlineAt === "number" &&
+        typeof offlineDue === "number" &&
+        typeof retentionAt === "number" &&
+        [exerciseAt, offlineAt, offlineDue, retentionAt].every(
+          (t) => Number.isSafeInteger(t) && t > 0,
+        ) &&
+        backupAt <= drillAt &&
+        Math.max(drillAt, exerciseAt) <= retentionAt &&
+        retentionAt <= observedAt &&
+        offlineAt <= observedAt &&
+        offlineDue > offlineAt &&
+        offlineDue - offlineAt <= 90 * 86400000 &&
+        expiresAt ===
+          Math.min(
+            backupAt + 93600000,
+            exerciseAt + 691200000,
+            offlineDue,
+            retentionAt + 60000,
+          )
+      )
     )
       return unavailable;
-    return { healthy: true, expiresAt, backupAt, drillAt, observedAt, scope };
+    return {
+      healthy: true,
+      contract: 2,
+      exerciseAt,
+      offlineAt,
+      offlineDue,
+      retentionAt,
+      expiresAt,
+      backupAt,
+      drillAt,
+      observedAt,
+      scope,
+    };
   } catch {
     return unavailable;
   } finally {

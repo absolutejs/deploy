@@ -5,6 +5,27 @@
 		{
 			"changes": [
 				{
+					"kind": "breaking",
+					"summary": "Require current managed recovery evidence for enrolled migrations.",
+					"migration": {
+						"manual": true,
+						"instruction": "Upgrade enrolled hosts to Recovery 0.3 and provide a contract 2 authority. See README."
+					},
+					"symbols": [
+						"RecoveryAuthority",
+						"inspectProtection",
+						"inspectDeploymentReadiness",
+						"MigrationHost",
+						"VerifiedOptions"
+					]
+				}
+			],
+			"date": "2026-12-24",
+			"version": "0.40.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Gate enrolled migrations on fresh recovery evidence and warn on unhealthy ordinary deployments.",
 					"symbols": [
