@@ -1014,3 +1014,7 @@ Use the server entry @absolutejs/deploy/verified. An explicit migrations value o
 ## Managed recovery enrollment
 
 Configure recoveryAuthority from @absolutejs/recovery on the host of runVerifiedMigration, inspectDeploymentReadiness and createVerifiedDeployer. Pin the complete project roster independently of release data. Always supply the authority when enrolled, even if the ledger is unavailable. Return failed or unknown state on uncertainty. Omitting the field selects legacy unenrolled behavior. Unhealthy or overdue protection blocks migrations before claim, before apply and before recording proof. Keep migration checks and the writer fence in place. Verified ordinary releases warn when protection is unhealthy. Rollback never activates a database restore.
+
+### 0.40 migration
+
+For enrolled projects use Recovery 0.3 managedRecovery and managedProject with contract 2 evidence. Stop old writers, review and re-archive all retained backups, verify a fresh full daily restore, run the weekly exercise and attest the offline key test before cutover. The host must supply the complete roster and enforce enrollment independently. Missing, stale or contract 1 evidence from an enrolled authority blocks migration. Ordinary deployment warns. Never remove the authority to bypass a failed gate.

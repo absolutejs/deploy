@@ -154,14 +154,18 @@ test("enrolled migration rechecks protection under the writer fence", async () =
         const now = Date.now();
         return {
           package: "@absolutejs/recovery",
-          contract: 1,
+          contract: 2,
           kind: "recovery-readiness",
+          exerciseAt: now,
+          offlineAt: now,
+          offlineDue: now + 86400000,
+          retentionAt: now,
           healthy: ++count !== failAt,
           scope: d,
           observedAt: now,
           backupAt: now,
           drillAt: now,
-          expiresAt: now + 93600000,
+          expiresAt: now + 60000,
         };
       },
     };
