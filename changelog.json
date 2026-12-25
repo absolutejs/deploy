@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Add reviewed recovery traffic and write release steps with read-only outcome lookup."
+				}
+			],
+			"date": "2026-12-24",
+			"version": "0.40.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"summary": "Require current managed recovery evidence for enrolled migrations.",
 					"migration": {
