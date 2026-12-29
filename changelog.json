@@ -6,6 +6,19 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Check release archive inputs, deployment methods, approvals and readiness settings with the package Doctor provider.",
+					"symbols": [
+						"createDeployer"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.40.3"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Ship offline deploy diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
 				}
 			],
