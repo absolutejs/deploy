@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Ship offline deploy diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.40.2"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Add reviewed recovery traffic and write release steps with read-only outcome lookup."
 				}
 			],
@@ -16,11 +26,11 @@
 			"changes": [
 				{
 					"kind": "breaking",
-					"summary": "Require current managed recovery evidence for enrolled migrations.",
 					"migration": {
-						"manual": true,
-						"instruction": "Upgrade enrolled hosts to Recovery 0.3 and provide a contract 2 authority. See README."
+						"instruction": "Upgrade enrolled hosts to Recovery 0.3 and provide a contract 2 authority. See README.",
+						"manual": true
 					},
+					"summary": "Require current managed recovery evidence for enrolled migrations.",
 					"symbols": [
 						"RecoveryAuthority",
 						"inspectProtection",
@@ -53,8 +63,8 @@
 				{
 					"kind": "breaking",
 					"migration": {
-						"manual": true,
-						"instruction": "Configure the verified migration gate and durable writer hold before activation. See README."
+						"instruction": "Configure the verified migration gate and durable writer hold before activation. See README.",
+						"manual": true
 					},
 					"summary": "Require verified restore, reconciliation, canary and durable recovery evidence for migration-bearing verified deployments.",
 					"symbols": [
