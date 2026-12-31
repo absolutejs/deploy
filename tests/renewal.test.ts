@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
 	inspectCertificate,
 	renewCertificate,
+	type DnsChallengeOptions,
 	type RenewCertificateOptions
 } from '../src/tls';
 import type { DnsProvider } from '../src/dns';
@@ -128,7 +129,7 @@ const noopDnsProvider: DnsProvider = {
 };
 
 const baseOptions = (
-	overrides: Partial<RenewCertificateOptions> = {}
+	overrides: Partial<RenewCertificateOptions & DnsChallengeOptions> = {}
 ): RenewCertificateOptions => ({
 	dnsProvider: noopDnsProvider,
 	domains: ['api.example.com'],

@@ -6,6 +6,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
+	__testing,
+	AcmeAuthorizationError,
 	exportAccount,
 	generateAccountKey,
 	importAccount,
@@ -13,6 +15,8 @@ import {
 	issueCertificate,
 	LETSENCRYPT_STAGING,
 	type AcmeAccount,
+	type DnsChallengeOptions,
+	type HttpChallengeOptions,
 	type IssueCertificateOptions
 } from '../src/tls';
 import type { DnsProvider, DnsRecord, DnsRecordSpec } from '../src/dns';
@@ -77,6 +81,9 @@ type AcmeFlowState = {
 	nonceCounter: number;
 	orderState: 'pending' | 'ready' | 'valid';
 	authState: 'pending' | 'valid';
+	challengeType: 'dns-01' | 'http-01';
+	/** Why the authority turns the proof down. */
+	refusal?: { detail: string; type: string };
 	pollAuthCount: number;
 	pollOrderCount: number;
 };
@@ -84,6 +91,7 @@ type AcmeFlowState = {
 const makeAcmeFetch = (overrides: Partial<AcmeFlowState> = {}) => {
 	const state: AcmeFlowState = {
 		authState: 'pending',
+		challengeType: 'dns-01',
 		nonceCounter: 0,
 		orderState: 'pending',
 		pollAuthCount: 0,
@@ -161,7 +169,7 @@ const makeAcmeFetch = (overrides: Partial<AcmeFlowState> = {}) => {
 						{
 							status: 'pending',
 							token: 'chal_token_xyz',
-							type: 'dns-01',
+							type: state.challengeType,
 							url: `${baseUrl}/chal/1`
 						}
 					],
@@ -169,12 +177,25 @@ const makeAcmeFetch = (overrides: Partial<AcmeFlowState> = {}) => {
 					status: 'pending'
 				});
 			}
+			if (state.refusal !== undefined) {
+				return respond({
+					challenges: [
+						{
+							error: state.refusal,
+							status: 'invalid',
+							type: state.challengeType
+						}
+					],
+					identifier: { type: 'dns', value: 'api.example.com' },
+					status: 'invalid'
+				});
+			}
 			return respond({
 				challenges: [
 					{
 						status: 'valid',
 						token: 'chal_token_xyz',
-						type: 'dns-01',
+						type: state.challengeType,
 						url: `${baseUrl}/chal/1`
 					}
 				],
@@ -183,7 +204,7 @@ const makeAcmeFetch = (overrides: Partial<AcmeFlowState> = {}) => {
 			});
 		}
 		if (url === `${baseUrl}/chal/1`) {
-			return respond({ status: 'pending', type: 'dns-01' });
+			return respond({ status: 'pending', type: state.challengeType });
 		}
 		if (url === `${baseUrl}/order/1/finalize`) {
 			state.orderState = 'ready';
@@ -212,7 +233,7 @@ const makeAcmeFetch = (overrides: Partial<AcmeFlowState> = {}) => {
 };
 
 const baseOptions = (
-	overrides: Partial<IssueCertificateOptions> = {}
+	overrides: Partial<IssueCertificateOptions & DnsChallengeOptions> = {}
 ): IssueCertificateOptions => {
 	const dns = mockDnsProvider();
 	const acme = makeAcmeFetch();
@@ -317,9 +338,7 @@ describe('issueCertificate — full flow against mock ACME server', () => {
 		expect(dns.upsertLog[0]?.name).toBe(
 			'api-example-com.validation.absolutejs.ai'
 		);
-		expect(propagationChecks).toEqual([
-			'_acme-challenge.api.example.com'
-		]);
+		expect(propagationChecks).toEqual(['_acme-challenge.api.example.com']);
 	});
 
 	test('cleans up the dns-01 TXT record on success', async () => {
@@ -350,11 +369,9 @@ describe('issueCertificate — full flow against mock ACME server', () => {
 			})
 		);
 
-		expect(
-			acme2.calls.some((call) =>
-				call.url.endsWith('/new-account')
-			)
-		).toBe(false);
+		expect(acme2.calls.some((call) => call.url.endsWith('/new-account'))).toBe(
+			false
+		);
 	});
 
 	test('honors checkDnsPropagated to skip the default delay', async () => {
@@ -375,16 +392,151 @@ describe('issueCertificate — full flow against mock ACME server', () => {
 		expect(checks).toBe(1);
 	});
 
-	test('rejects empty domain list', async () => {
-		await expect(issueCertificate(baseOptions({ domains: [] }))).rejects.toThrow(
-			'at least one domain'
+	const httpOptions = (
+		acme: ReturnType<typeof makeAcmeFetch>,
+		httpChallenge: HttpChallengeOptions['httpChallenge']
+	): IssueCertificateOptions => ({
+		directoryUrl: 'https://acme.test/directory',
+		domains: ['api.example.com'],
+		email: 'ops@example.com',
+		fetch: acme.fetcher,
+		httpChallenge,
+		pollIntervalMs: 1,
+		sleep: async () => {}
+	});
+
+	test('answers http-01 before the authority is told, then withdraws it', async () => {
+		const acme = makeAcmeFetch({ challengeType: 'http-01' });
+		const account = await generateAccountKey();
+		const steps: string[] = [];
+		const told = () => acme.calls.some((call) => call.url.endsWith('/chal/1'));
+		const thumbprint = await __testing.jwkThumbprint(
+			await __testing.exportPublicJwk(account.key.publicKey)
 		);
+		await issueCertificate({
+			...httpOptions(acme, {
+				publish: async ({ answer, domain, token }) => {
+					expect(answer).toBe(`chal_token_xyz.${thumbprint}`);
+					steps.push(`${domain} ${token} told:${told()}`);
+				},
+				withdraw: async (token) => {
+					steps.push(`withdraw ${token}`);
+				}
+			}),
+			account
+		});
+
+		expect(steps).toEqual([
+			'api.example.com chal_token_xyz told:false',
+			'withdraw chal_token_xyz'
+		]);
+	});
+
+	test('a refused http-01 says why, and is withdrawn', async () => {
+		const acme = makeAcmeFetch({
+			challengeType: 'http-01',
+			refusal: {
+				detail: 'no such name',
+				type: 'urn:ietf:params:acme:error:dns'
+			}
+		});
+		const withdrawn: string[] = [];
+		const failure = await issueCertificate(
+			httpOptions(acme, {
+				publish: async () => {},
+				withdraw: async (token) => {
+					withdrawn.push(token);
+				}
+			})
+		).catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(AcmeAuthorizationError);
+		expect(failure).toMatchObject({
+			domain: 'api.example.com',
+			problem: {
+				detail: 'no such name',
+				type: 'urn:ietf:params:acme:error:dns'
+			}
+		});
+		expect(withdrawn).toEqual(['chal_token_xyz']);
+	});
+
+	test('a domain proven recently needs no new proof', async () => {
+		const acme = makeAcmeFetch({
+			challengeType: 'http-01',
+			pollAuthCount: 1
+		});
+		const published: string[] = [];
+		const { certificatePem } = await issueCertificate(
+			httpOptions(acme, {
+				publish: async ({ token }) => {
+					published.push(token);
+				},
+				withdraw: async () => {}
+			})
+		);
+
+		expect(certificatePem).toContain('BEGIN CERTIFICATE');
+		expect(published).toEqual([]);
+	});
+
+	test('asks again with a fresh nonce when the authority forgot the last', async () => {
+		const acme = makeAcmeFetch();
+		let refusals = 2;
+		const nonces: string[] = [];
+		const forgetful = (async (
+			input: string | URL | Request,
+			init?: RequestInit
+		) => {
+			if (!String(input).endsWith('/new-order')) {
+				return acme.fetcher(input, init);
+			}
+			const { protected: header }: { protected: string } = JSON.parse(
+				String(init?.body)
+			);
+			nonces.push(
+				JSON.parse(new TextDecoder().decode(__testing.base64UrlDecode(header)))
+					.nonce
+			);
+			if (refusals === 0) return acme.fetcher(input, init);
+			refusals -= 1;
+			return Response.json(
+				{ type: 'urn:ietf:params:acme:error:badNonce' },
+				{ headers: { 'replay-nonce': `fresh-${refusals}` }, status: 400 }
+			);
+		}) as unknown as typeof fetch;
+		await issueCertificate(baseOptions({ fetch: forgetful }));
+
+		expect(nonces.slice(1)).toEqual(['fresh-1', 'fresh-0']);
+	});
+
+	test('http-01 refuses a wildcard before asking the authority', async () => {
+		const acme = makeAcmeFetch();
+		await expect(
+			issueCertificate({
+				...httpOptions(acme, {
+					publish: async () => {},
+					withdraw: async () => {}
+				}),
+				domains: ['*.example.com']
+			})
+		).rejects.toThrow('wildcard');
+		expect(acme.calls).toEqual([]);
+	});
+
+	test('rejects empty domain list', async () => {
+		await expect(
+			issueCertificate(baseOptions({ domains: [] }))
+		).rejects.toThrow('at least one domain');
 	});
 
 	test('throws AcmeError on a non-2xx response', async () => {
 		const acme = makeAcmeFetch();
 		// Wrap fetcher so the new-order call returns 400 to surface the error path.
-		const failingFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+		const failingFetch = (async (
+			input: string | URL | Request,
+			init?: RequestInit
+		) => {
 			const url = typeof input === 'string' ? input : input.toString();
 			if (url.endsWith('/new-order')) {
 				return new Response(

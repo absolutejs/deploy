@@ -635,6 +635,24 @@ const cert = await issueCertificate({
 });
 ```
 
+When a domain already points at your servers, HTTP-01 needs nothing else from
+its owner. Publish the answer somewhere every server can read it, and give it
+to whoever asks for `HTTP_CHALLENGE_PATH + token` on port 80:
+
+```ts
+const cert = await issueCertificate({
+  domains: ["login.customer.com"],
+  email: "ops@platform.example",
+  httpChallenge: {
+    publish: ({ token, answer }) => answers.save(token, answer),
+    withdraw: (token) => answers.remove(token),
+  },
+});
+```
+
+A domain that does not prove itself throws `AcmeAuthorizationError`, whose
+`problem` holds the authority's own code and explanation.
+
 `generateAccountKey()` / `exportAccount()` / `importAccount()`
 round-trip the ECDSA P-256 keypair + `kid` so cert renewals reuse
 the same account (avoids Let's Encrypt's account-creation rate

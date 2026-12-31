@@ -6,6 +6,47 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "A domain that does not prove itself throws an error that carries the authority's code and explanation.",
+					"symbols": [
+						"AcmeAuthorizationError"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "Prove a domain over plain HTTP (HTTP-01) with httpChallenge, for domains that already point at your servers.",
+					"symbols": [
+						"issueCertificate"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "Read certificates that name their domains only as alternative names.",
+					"symbols": [
+						"inspectCertificate"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "Retry with the fresh nonce when the certificate authority no longer accepts the last one.",
+					"symbols": [
+						"issueCertificate"
+					]
+				},
+				{
+					"kind": "changed",
+					"summary": "Takes either dnsProvider or httpChallenge. Calls that pass dnsProvider are unchanged; a Partial of the type now has to name DnsChallengeOptions too.",
+					"symbols": [
+						"IssueCertificateOptions"
+					]
+				}
+			],
+			"date": "2026-12-31",
+			"version": "0.41.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Check release archive inputs, deployment methods, approvals and readiness settings with the package Doctor provider.",
 					"symbols": [
 						"createDeployer"

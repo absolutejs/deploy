@@ -1,9 +1,9 @@
 /**
  * @absolutejs/deploy/tls — ACME (RFC 8555) client for Let's Encrypt and
- * compatible CAs. DNS-01 challenges only — uses the {@link DnsProvider}
- * abstraction from `./dns`, so the same Cloudflare / Route 53 /
- * Hetzner-DNS providers that point hostnames at boxes also satisfy
- * ACME's challenge requirement.
+ * compatible CAs. DNS-01 uses the {@link DnsProvider} abstraction from
+ * `./dns`, so the same Cloudflare / Route 53 / Hetzner-DNS providers that
+ * point hostnames at boxes also satisfy ACME's challenge requirement.
+ * HTTP-01 answers through whatever already serves the domain.
  *
  * Zero peer deps. Bun's `crypto.subtle` covers JWS signing and ECDSA
  * key generation; a small DER encoder builds the CSR.
@@ -11,6 +11,7 @@
  * Public API:
  *
  *   issueCertificate({ domains, dnsProvider, email })
+ *   issueCertificate({ domains, httpChallenge, email })
  *     → { certificatePem, privateKeyPem, account, domains }
  *
  *   installCertificateOnTarget(target, cert, { certPath, keyPath, reload? })
@@ -43,17 +44,20 @@ const base64UrlEncode = (bytes: Uint8Array | ArrayBuffer): string => {
 	const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
 	let binary = '';
 	for (const byte of buf) binary += String.fromCharCode(byte);
-	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+	return btoa(binary)
+		.replaceAll('+', '-')
+		.replaceAll('/', '_')
+		.replaceAll('=', '');
 };
 
 const base64UrlEncodeString = (value: string): string =>
 	base64UrlEncode(new TextEncoder().encode(value));
 
 const base64UrlDecode = (value: string): Uint8Array => {
-	const padded = value.replaceAll('-', '+').replaceAll('_', '/').padEnd(
-		Math.ceil(value.length / 4) * 4,
-		'='
-	);
+	const padded = value
+		.replaceAll('-', '+')
+		.replaceAll('_', '/')
+		.padEnd(Math.ceil(value.length / 4) * 4, '=');
 	const binary = atob(padded);
 	const bytes = new Uint8Array(binary.length);
 	for (let index = 0; index < binary.length; index += 1) {
@@ -358,11 +362,10 @@ const buildExtensionRequestAttribute = (domains: string[]): Uint8Array => {
 };
 
 const generateCertKeyPair = async (): Promise<CryptoKeyPair> =>
-	crypto.subtle.generateKey(
-		{ name: 'ECDSA', namedCurve: 'P-256' },
-		true,
-		['sign', 'verify']
-	);
+	crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+		'sign',
+		'verify'
+	]);
 
 const buildCsr = async (
 	domains: string[],
@@ -460,9 +463,9 @@ type AcmeAuthorization = {
 	}>;
 };
 
-export type IssueCertificateOptions = {
-	/** Domain(s) to include. First is the CN; all are SANs. */
-	domains: string[];
+/** Prove a domain by changing its DNS. */
+export type DnsChallengeOptions = {
+	httpChallenge?: undefined;
 	/** DNS provider used for DNS-01 challenges (must own the zone). */
 	dnsProvider: DnsProvider;
 	/**
@@ -476,27 +479,11 @@ export type IssueCertificateOptions = {
 		domain: string;
 		recordName: string;
 	}) => string;
-	/** Contact email for the ACME account. */
-	email: string;
-	/** ACME directory URL. Default Let's Encrypt production. */
-	directoryUrl?: string;
-	/** Reuse an existing account. Pass `exportAccount`'s output via `importAccount`. */
-	account?: AcmeAccount;
-	/** Override fetch (tests). Default global fetch. */
-	fetch?: typeof fetch;
-	/** Poll interval. Default 3 s. */
-	pollIntervalMs?: number;
 	/**
 	 * Max wait before notifying ACME that the DNS challenge is ready.
 	 * Set ~30-60s for Cloudflare; longer for slower providers. Default 30 s.
 	 */
 	dnsPropagationDelayMs?: number;
-	/** Max wait for the order to become valid. Default 5 min. */
-	orderTimeoutMs?: number;
-	/** Status log lines. */
-	onLog?: (line: string) => void;
-	/** Override sleep (tests). */
-	sleep?: (ms: number) => Promise<void>;
 	/**
 	 * Optional pre-check: returns true when DNS has propagated globally.
 	 * Default: just wait `dnsPropagationDelayMs` then proceed. Override
@@ -508,6 +495,54 @@ export type IssueCertificateOptions = {
 		expectedValue: string
 	) => Promise<boolean>;
 };
+
+/** Where the certificate authority asks for an HTTP-01 answer, always on port 80. */
+export const HTTP_CHALLENGE_PATH = '/.well-known/acme-challenge/';
+
+/**
+ * Prove a domain by answering for it over plain HTTP (HTTP-01), for a domain
+ * that already points here. Nothing else is asked of its owner. The authority
+ * fetches `http://<domain>/.well-known/acme-challenge/<token>` from several
+ * places, so every server the domain reaches has to give the answer. It cannot
+ * prove a wildcard.
+ */
+export type HttpChallengeOptions = {
+	checkDnsPropagated?: undefined;
+	dnsPropagationDelayMs?: undefined;
+	dnsProvider?: undefined;
+	mapDnsChallengeRecord?: undefined;
+	httpChallenge: {
+		/** Give `answer` to whoever asks for `token`, before this resolves. */
+		publish: (challenge: {
+			answer: string;
+			domain: string;
+			token: string;
+		}) => Promise<void>;
+		/** Stop answering for it. Called whether or not the proof worked. */
+		withdraw: (token: string) => Promise<void>;
+	};
+};
+
+export type IssueCertificateOptions = {
+	/** Domain(s) to include. First is the CN; all are SANs. */
+	domains: string[];
+	/** Contact email for the ACME account. */
+	email: string;
+	/** ACME directory URL. Default Let's Encrypt production. */
+	directoryUrl?: string;
+	/** Reuse an existing account. Pass `exportAccount`'s output via `importAccount`. */
+	account?: AcmeAccount;
+	/** Override fetch (tests). Default global fetch. */
+	fetch?: typeof fetch;
+	/** Poll interval. Default 3 s. */
+	pollIntervalMs?: number;
+	/** Max wait for the order to become valid. Default 5 min. */
+	orderTimeoutMs?: number;
+	/** Status log lines. */
+	onLog?: (line: string) => void;
+	/** Override sleep (tests). */
+	sleep?: (ms: number) => Promise<void>;
+} & (DnsChallengeOptions | HttpChallengeOptions);
 
 export type IssuedCertificate = {
 	certificatePem: string;
@@ -527,6 +562,49 @@ export class AcmeError extends Error {
 	}
 }
 
+type AcmeProblem = { detail: string | null; type: string | null };
+
+/** The authority looked, and the domain did not prove itself. `problem.type` is
+ *  its own code, such as `urn:ietf:params:acme:error:dns`. */
+export class AcmeAuthorizationError extends Error {
+	readonly domain: string;
+	readonly problem: AcmeProblem;
+	constructor(domain: string, challenges: unknown[]) {
+		super(
+			`[deploy/tls] authorization failed for ${domain}: ${JSON.stringify(challenges)}`
+		);
+		this.name = 'AcmeAuthorizationError';
+		this.domain = domain;
+		this.problem = problemOf(challenges);
+	}
+}
+
+const textAt = (value: object, key: string) => {
+	const found: unknown = Reflect.get(value, key);
+
+	return typeof found === 'string' ? found : null;
+};
+const problemOf = (challenges: unknown[]): AcmeProblem => {
+	const errors = challenges.map((challenge): unknown =>
+		typeof challenge === 'object' && challenge !== null
+			? Reflect.get(challenge, 'error')
+			: undefined
+	);
+	const error = errors.find(
+		(found) => typeof found === 'object' && found !== null
+	);
+
+	return typeof error === 'object' && error !== null
+		? { detail: textAt(error, 'detail'), type: textAt(error, 'type') }
+		: { detail: null, type: null };
+};
+
+const STALE_NONCE_RETRIES = 5;
+const isStaleNonce = (body: unknown) =>
+	typeof body === 'object' &&
+	body !== null &&
+	textAt(body, 'type') === 'urn:ietf:params:acme:error:badNonce';
+
 const defaultSleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -535,15 +613,22 @@ export const issueCertificate = async (
 ): Promise<IssuedCertificate> => {
 	const log = options.onLog ?? (() => {});
 	const sleep = options.sleep ?? defaultSleep;
-	const fetcher = providerFetch("acme", options.fetch);
+	const fetcher = providerFetch('acme', options.fetch);
 	const directoryUrl = options.directoryUrl ?? LETSENCRYPT_PRODUCTION;
 	const pollMs = options.pollIntervalMs ?? 3_000;
-	const dnsDelay = options.dnsPropagationDelayMs ?? 30_000;
 	const orderTimeout = options.orderTimeoutMs ?? 5 * 60_000;
 	const account = options.account ?? (await generateAccountKey());
 
 	if (options.domains.length === 0) {
 		throw new Error('[deploy/tls] at least one domain is required');
+	}
+	const challengeType =
+		options.httpChallenge === undefined ? 'dns-01' : 'http-01';
+	if (
+		options.httpChallenge !== undefined &&
+		options.domains.some((domain) => domain.startsWith('*.'))
+	) {
+		throw new Error('[deploy/tls] http-01 cannot prove a wildcard domain');
 	}
 
 	// 1. Fetch directory.
@@ -565,7 +650,8 @@ export const issueCertificate = async (
 	const post = async (
 		url: string,
 		payload: object | string,
-		identification: { kid?: string; jwk?: JsonWebKey }
+		identification: { kid?: string; jwk?: JsonWebKey },
+		retriesLeft = STALE_NONCE_RETRIES
 	): Promise<{ status: number; body: unknown; headers: Headers }> => {
 		const header: JwsHeader = {
 			alg: 'ES256',
@@ -587,6 +673,9 @@ export const issueCertificate = async (
 			text.length > 0 && response.headers.get('content-type')?.includes('json')
 				? JSON.parse(text)
 				: text;
+		// The authority forgets nonces at will, and sends a new one along (RFC 8555, 6.5).
+		if (isStaleNonce(body) && newNonce !== null && retriesLeft > 0)
+			return post(url, payload, identification, retriesLeft - 1);
 		if (!response.ok) {
 			throw new AcmeError(
 				`ACME ${url} → ${response.status}`,
@@ -642,13 +731,67 @@ export const issueCertificate = async (
 		);
 	}
 
-	// 5. For each authorization, complete the DNS-01 challenge.
+	// 5. For each authorization, complete the challenge.
 	const cleanups: Array<() => Promise<void>> = [];
-	const dnsCreated: Array<{
-		recordId: string;
-		recordName: string;
-		recordValue: string;
-	}> = [];
+
+	const proveByDns = async (
+		domain: string,
+		keyAuthorization: string,
+		dns: DnsChallengeOptions
+	) => {
+		const txtBytes = new Uint8Array(
+			await crypto.subtle.digest(
+				'SHA-256',
+				new TextEncoder().encode(keyAuthorization)
+			)
+		);
+		const txtValue = base64UrlEncode(txtBytes);
+		const recordName = `_acme-challenge.${domain}`;
+		const providerRecordName =
+			dns.mapDnsChallengeRecord?.({ domain, recordName }) ?? recordName;
+		if (providerRecordName.trim().length === 0) {
+			throw new Error(
+				'[deploy/tls] mapped DNS-01 record name must not be empty'
+			);
+		}
+		log(
+			providerRecordName === recordName
+				? `[tls] DNS-01: setting ${recordName} = "${txtValue}"`
+				: `[tls] DNS-01: setting delegated ${providerRecordName} for ${recordName} = "${txtValue}"`
+		);
+		const record = await dns.dnsProvider.upsert({
+			content: txtValue,
+			name: providerRecordName,
+			ttl: 60,
+			type: 'TXT'
+		});
+		cleanups.push(() => dns.dnsProvider.delete(record.id));
+
+		const dnsDelay = dns.dnsPropagationDelayMs ?? 30_000;
+		if (dns.checkDnsPropagated !== undefined) {
+			log('[tls] waiting for DNS propagation (custom checker)…');
+			const deadline = Date.now() + dnsDelay;
+			while (Date.now() < deadline) {
+				if (await dns.checkDnsPropagated(recordName, txtValue)) break;
+				await sleep(pollMs);
+			}
+		} else {
+			log(`[tls] sleeping ${dnsDelay}ms for DNS propagation`);
+			await sleep(dnsDelay);
+		}
+	};
+
+	const proveByHttp = async (
+		domain: string,
+		token: string,
+		answer: string,
+		{ publish, withdraw }: HttpChallengeOptions['httpChallenge']
+	) => {
+		// Before publishing, so a half-finished one is taken back too.
+		cleanups.push(() => withdraw(token));
+		log(`[tls] HTTP-01: answering for ${domain}${HTTP_CHALLENGE_PATH}${token}`);
+		await publish({ answer, domain, token });
+	};
 
 	try {
 		const thumbprint = await jwkThumbprint(publicJwk);
@@ -656,64 +799,27 @@ export const issueCertificate = async (
 		for (const authUrl of order.authorizations) {
 			const authResult = await post(authUrl, '', { kid: accountKid });
 			const auth = authResult.body as AcmeAuthorization;
-			const challenge = auth.challenges.find((c) => c.type === 'dns-01');
+			// The authority remembers a recent proof, so there may be nothing to do.
+			if (auth.status === 'valid') continue;
+			const challenge = auth.challenges.find((c) => c.type === challengeType);
 			if (challenge === undefined) {
 				throw new Error(
-					`[deploy/tls] no dns-01 challenge for ${auth.identifier.value}`
+					`[deploy/tls] no ${challengeType} challenge for ${auth.identifier.value}`
 				);
 			}
 			const keyAuthorization = `${challenge.token}.${thumbprint}`;
-			const txtBytes = new Uint8Array(
-				await crypto.subtle.digest(
-					'SHA-256',
-					new TextEncoder().encode(keyAuthorization)
-				)
-			);
-			const txtValue = base64UrlEncode(txtBytes);
-			const recordName = `_acme-challenge.${auth.identifier.value}`;
-			const providerRecordName =
-				options.mapDnsChallengeRecord?.({
-					domain: auth.identifier.value,
-					recordName
-				}) ?? recordName;
-			if (providerRecordName.trim().length === 0) {
-				throw new Error(
-					'[deploy/tls] mapped DNS-01 record name must not be empty'
-				);
-			}
+			await (options.httpChallenge === undefined
+				? proveByDns(auth.identifier.value, keyAuthorization, options)
+				: proveByHttp(
+						auth.identifier.value,
+						challenge.token,
+						keyAuthorization,
+						options.httpChallenge
+					));
+
 			log(
-				providerRecordName === recordName
-					? `[tls] DNS-01: setting ${recordName} = "${txtValue}"`
-					: `[tls] DNS-01: setting delegated ${providerRecordName} for ${recordName} = "${txtValue}"`
+				`[tls] notifying ACME of ${challengeType} readiness for ${auth.identifier.value}`
 			);
-			const record = await options.dnsProvider.upsert({
-				content: txtValue,
-				name: providerRecordName,
-				ttl: 60,
-				type: 'TXT'
-			});
-			dnsCreated.push({
-				recordId: record.id,
-				recordName: providerRecordName,
-				recordValue: txtValue
-			});
-			cleanups.push(() => options.dnsProvider.delete(record.id));
-
-			if (options.checkDnsPropagated !== undefined) {
-				log('[tls] waiting for DNS propagation (custom checker)…');
-				const deadline = Date.now() + dnsDelay;
-				while (Date.now() < deadline) {
-					if (
-						await options.checkDnsPropagated(recordName, txtValue)
-					) break;
-					await sleep(pollMs);
-				}
-			} else {
-				log(`[tls] sleeping ${dnsDelay}ms for DNS propagation`);
-				await sleep(dnsDelay);
-			}
-
-			log(`[tls] notifying ACME of dns-01 readiness for ${auth.identifier.value}`);
 			await post(challenge.url, {}, { kid: accountKid });
 
 			// Poll the authorization until valid/invalid.
@@ -723,8 +829,9 @@ export const issueCertificate = async (
 				const polled = polledResult.body as AcmeAuthorization;
 				if (polled.status === 'valid') break;
 				if (polled.status === 'invalid') {
-					throw new Error(
-						`[deploy/tls] authorization failed for ${auth.identifier.value}: ${JSON.stringify(polled.challenges)}`
+					throw new AcmeAuthorizationError(
+						auth.identifier.value,
+						polled.challenges
 					);
 				}
 				await sleep(pollMs);
@@ -746,15 +853,15 @@ export const issueCertificate = async (
 			order = refreshed.body as AcmeOrder;
 			if (order.status === 'valid' && order.certificate !== undefined) break;
 			if (order.status === 'invalid') {
-				throw new Error(
-					`[deploy/tls] order failed: ${JSON.stringify(order)}`
-				);
+				throw new Error(`[deploy/tls] order failed: ${JSON.stringify(order)}`);
 			}
 			await sleep(pollMs);
 		}
 
 		if (order.certificate === undefined) {
-			throw new Error('[deploy/tls] order timed out before issuing certificate');
+			throw new Error(
+				'[deploy/tls] order timed out before issuing certificate'
+			);
 		}
 
 		// 8. Download the cert (PEM bundle).
@@ -781,8 +888,6 @@ export const issueCertificate = async (
 				log(`[tls] cleanup failed (continuing): ${String(error)}`);
 			}
 		}
-		// Suppress unused-variable lint without changing behavior.
-		void dnsCreated;
 	}
 };
 
@@ -793,7 +898,9 @@ const fetchNonce = async (
 	const response = await fetcher(url, { method: 'HEAD' });
 	const nonce = response.headers.get('replay-nonce');
 	if (nonce === null) {
-		throw new Error('[deploy/tls] newNonce response missing Replay-Nonce header');
+		throw new Error(
+			'[deploy/tls] newNonce response missing Replay-Nonce header'
+		);
 	}
 	return nonce;
 };
@@ -824,7 +931,9 @@ const defaultWriteFile = async (
 ): Promise<void> => {
 	const escaped = contents.replaceAll("'", "'\\''");
 	await target.exec(`mkdir -p "$(dirname '${remotePath}')"`);
-	await target.exec(`cat > '${remotePath}' <<'__ABS_TLS_EOF__'\n${contents}__ABS_TLS_EOF__\n`);
+	await target.exec(
+		`cat > '${remotePath}' <<'__ABS_TLS_EOF__'\n${contents}__ABS_TLS_EOF__\n`
+	);
 	void escaped;
 };
 
@@ -902,7 +1011,8 @@ export type CertificateInspection = {
 
 const parseSubjects = (x509: X509Certificate): string[] => {
 	const subjects = new Set<string>();
-	const cnMatch = x509.subject.match(/CN=([^,\n]+)/);
+	// A certificate may name its domains only as alternative names.
+	const cnMatch = (x509.subject ?? '').match(/CN=([^,\n]+)/);
 	if (cnMatch !== null && cnMatch[1] !== undefined) {
 		subjects.add(cnMatch[1].trim());
 	}
@@ -931,9 +1041,7 @@ export const inspectCertificate = (
 	const validFrom = new Date(x509.validFrom).getTime();
 	const validTo = new Date(x509.validTo).getTime();
 	const now = (options.now ?? Date.now)();
-	const daysRemaining = Math.floor(
-		(validTo - now) / (24 * 60 * 60 * 1000)
-	);
+	const daysRemaining = Math.floor((validTo - now) / (24 * 60 * 60 * 1000));
 	return {
 		daysRemaining,
 		expired: validTo < now,
@@ -1002,9 +1110,7 @@ export const renewCertificate = async (
 ): Promise<RenewalResult> => {
 	const threshold = options.renewWhenDaysRemaining ?? 30;
 	if (threshold < 0) {
-		throw new Error(
-			'[deploy/tls] renewWhenDaysRemaining must be non-negative'
-		);
+		throw new Error('[deploy/tls] renewWhenDaysRemaining must be non-negative');
 	}
 
 	if (options.force === true) {
